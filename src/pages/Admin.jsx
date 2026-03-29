@@ -46,7 +46,7 @@ const Admin = ({ account, factoryContract }) => {
       return;
     }
 
-    try {
+try {
       // BƯỚC 1: LƯU TRÊN BLOCKCHAIN 
       const targetInWei = ethers.parseEther(targetValue.toString());
       const durationInMinutes = Math.round(durationInDays * 24 * 60); 
@@ -55,28 +55,31 @@ const Admin = ({ account, factoryContract }) => {
       alert("⏳ Đang đẩy dự án lên Blockchain... Vui lòng xác nhận trên MetaMask!");
       await tx.wait(); 
       
-      // BƯỚC 2: TÌM ĐỊA CHỈ SMART CONTRACT VỪA TẠO
+      // ĐỢI 2 GIÂY ĐỂ MẠNG CRONOS CẬP NHẬT DANH SÁCH
+      await new Promise(resolve => setTimeout(resolve, 2000));
+
+      // BƯỚC 2: LẤY ĐỊA CHỈ CHÍNH XÁC
       const deployedCampaigns = await factoryContract.getDeployedCampaigns();
       const newCampaignAddress = deployedCampaigns[deployedCampaigns.length - 1];
 
-      // BƯỚC 3: LƯU VÀO DATABASE FIREBASE (ĐÃ THÊM CATEGORY)
-      alert("⏳ Đang lưu Hình ảnh, Nội dung và Danh mục vào Database...");
+      console.log("Địa chỉ dự án mới trên Cronos:", newCampaignAddress);
+
+      // BƯỚC 3: LƯU VÀO FIREBASE
+      alert("⏳ Đang lưu Hình ảnh và Danh mục vào Database...");
       
       await setDoc(doc(db, "campaigns", newCampaignAddress), {
         title: titleInput,
-        category: selectedCategory, // <-- LƯU DANH MỤC VÀO ĐÂY
+        category: selectedCategory,
         imageUrl: imageInput || "https://images.unsplash.com/photo-1488521787991-ed7bbaae773c?ixlib=rb-4.0.3", 
         story: storyInput,
         createdAt: new Date().toISOString()
       });
 
-      alert("🎉 Tạo dự án Web2.5 thành công rực rỡ!");
-      document.querySelector("form").reset(); 
-      setSelectedCategory("khac"); // Reset danh mục
+      alert("🎉 Tạo dự án THÀNH CÔNG trên mạng Cronos!");
       window.location.reload(); 
     } catch (error) {
       console.error("Lỗi khi tạo:", error);
-      alert("Giao dịch bị từ chối hoặc gặp sự cố!");
+      alert("Giao dịch gặp sự cố! Hãy kiểm tra ví MetaMask đã đúng mạng Cronos chưa.");
     }
   };
 

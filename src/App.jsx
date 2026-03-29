@@ -15,41 +15,50 @@ function App() {
   const [factoryContract, setFactoryContract] = useState(null);
 
   const ADMIN_WALLET = "0xeF272516dCFA500fbe3Dd086e895aB8A6F6A51bE".toLowerCase();
-  const factoryAddress = "0xFe86a8B93a868B9a236Be36AE22504EA353B740B"; 
-
-  // === 1. TỰ ĐỘNG KIỂM TRA VÀ NHỚ TÀI KHOẢN KHI F5 ===
-  useEffect(() => {
+  // const factoryAddress = "0xFe86a8B93a868B9a236Be36AE22504EA353B740B"; 
+  const factoryAddress = "0x55D7f469e7983f053bA3f113A2bC8D6A6FFFB56a"; 
+useEffect(() => {
     const checkConnection = async () => {
       try {
+        // LINK BLOCKCHAIN THẬT CỦA CRONOS (Dùng cái này điện thoại mới thấy)
+        const cronosRpcUrl = "https://evm-t3.cronos.org"; 
+        const cronosProvider = new ethers.JsonRpcProvider(cronosRpcUrl);
+
         if (window.ethereum) {
           const provider = new ethers.BrowserProvider(window.ethereum);
-          // Hỏi MetaMask xem ví này đã từng cấp quyền kết nối cho web chưa
           const accounts = await window.ethereum.request({ method: "eth_accounts" });
           
           if (accounts.length > 0) {
-            // Nếu CÓ: Tự động phục hồi lại phiên đăng nhập
             const signerWallet = await provider.getSigner();
             const writeFactory = new ethers.Contract(factoryAddress, factoryAbi.abi, signerWallet);
             setAccount(accounts[0]);
             setSigner(signerWallet);
             setFactoryContract(writeFactory);
           } else {
-            // Nếu KHÔNG: Cấp "Thẻ khách" chỉ để xem dự án
-            const readOnlyFactory = new ethers.Contract(factoryAddress, factoryAbi.abi, provider);
+            // Nếu chưa đăng nhập: Dùng link Cronos để hiện dự án cho khách
+            const readOnlyFactory = new ethers.Contract(factoryAddress, factoryAbi.abi, cronosProvider);
             setFactoryContract(readOnlyFactory);
           }
+        } else {
+          // TRÊN ĐIỆN THOẠI: Chạy vào đây vì không có MetaMask
+          const readOnlyFactory = new ethers.Contract(factoryAddress, factoryAbi.abi, cronosProvider);
+          setFactoryContract(readOnlyFactory);
         }
       } catch (error) {
-        console.log("Lỗi tự động kết nối:", error);
+        console.log("Lỗi kết nối dữ liệu Cronos:", error);
       }
     };
     checkConnection();
-  }, []); 
-
+  }, []);
   // HÀM ĐĂNG NHẬP BẰNG TAY
   const connectWallet = async () => {
     try {
       if (window.ethereum) {
+        // THÊM ĐOẠN NÀY: Ép chuyển sang mạng Cronos (Chain ID 338 = 0x152)
+      await window.ethereum.request({
+        method: 'wallet_switchEthereumChain',
+        params: [{ chainId: '0x152' }], 
+      });
         const accounts = await window.ethereum.request({ method: "eth_requestAccounts" });
         const provider = new ethers.BrowserProvider(window.ethereum);
         const signerWallet = await provider.getSigner();
@@ -71,19 +80,22 @@ function App() {
   };
 
   // === 2. HÀM ĐĂNG XUẤT ===
-  const disconnectWallet = () => {
-    // Xóa bộ nhớ, đưa về None
-    setAccount("None");
-    setSigner(null);
+const disconnectWallet = () => {
+  setAccount("None");
+  setSigner(null);
+  
+  try {
+    const cronosRpcUrl = "https://evm-t3.cronos.org"; 
+    const cronosProvider = new ethers.JsonRpcProvider(cronosRpcUrl);
     
-    // Cấp lại thẻ khách để vẫn xem được web
-    if (window.ethereum) {
-      const provider = new ethers.BrowserProvider(window.ethereum);
-      const readOnlyFactory = new ethers.Contract(factoryAddress, factoryAbi.abi, provider);
-      setFactoryContract(readOnlyFactory);
-    }
-  };
-
+    const readOnlyFactory = new ethers.Contract(factoryAddress, factoryAbi.abi, cronosProvider);
+    setFactoryContract(readOnlyFactory);
+    
+    console.log("Đã đăng xuất, đang dùng chế độ khách qua mạng Cronos.");
+  } catch (error) {
+    console.log("Lỗi khi chuyển sang chế độ khách:", error);
+  }
+};
   return (
     <Router>
       <div className="App dark-theme">

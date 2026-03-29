@@ -97,42 +97,64 @@ const Home = ({ account, factoryContract, signer }) => {
   };
   // ==============================================
 
-  useEffect(() => {
+useEffect(() => {
     const fetchAllCampaigns = async () => {
       if (factoryContract) { 
         setIsLoadingList(true);
         try {
+          // 1. Lấy danh sách địa chỉ từ Blockchain
           const addresses = await factoryContract.getDeployedCampaigns();
+          
+          // 2. TÌM PROVIDER CHUẨN (Sửa lỗi gãy xích ở đây)
+          const provider = factoryContract.runner?.provider || factoryContract.provider;
+
+          // TRONG Home.jsx - Đoạn map dự án
           const detailedCampaigns = await Promise.all(
             addresses.map(async (address) => {
-              const contract = new ethers.Contract(address, campaignAbi.abi, factoryContract.runner);
-              const [title, targetWei, raisedWei,deadlineWei] = await Promise.all([
-                contract.title(), contract.getFunction("target")(), contract.raisedAmount(), contract.deadline()
-              ]);
-
-              const targetTCRO = ethers.formatEther(targetWei);
-              const raisedTCRO = ethers.formatEther(raisedWei);
-              let progressPercent = (Number(raisedTCRO) / Number(targetTCRO)) * 100;
-              if (progressPercent > 100) progressPercent = 100;
-
-              let imageUrl = "https://images.unsplash.com/photo-1488521787991-ed7bbaae773c?ixlib=rb-4.0.3"; 
-              let storyText = "Đang cập nhật câu chuyện chi tiết...";
-
               try {
-                const docSnap = await getDoc(doc(db, "campaigns", address));
-                if (docSnap.exists()) {
-                  const dbData = docSnap.data();
-                  if (dbData.imageUrl) imageUrl = dbData.imageUrl;
-                  if (dbData.story) storyText = dbData.story;
+                const contract = new ethers.Contract(address, campaignAbi.abi, provider);
+                
+                // KIỂM TRA CODE: Xem địa chỉ này có thực sự là Contract không
+                const code = await provider.getCode(address);
+                if (code === "0x" || code === "0x0") {
+                  console.warn("Địa chỉ không phải Contract:", address);
+                  return null;
                 }
-              } catch (error) {}
 
-              return { address, title, target: targetTCRO, raised: raisedTCRO, progress: progressPercent, image: imageUrl, story: storyText, deadline: Number(deadlineWei) };
+                // Lấy thông tin (Bọc từng cái để tránh lỗi CALL_EXCEPTION)
+                const title = await contract.title().catch(() => "Dự án không tên");
+                const targetWei = await contract.getFunction("target")().catch(() => 0n);
+                const raisedWei = await contract.raisedAmount().catch(() => 0n);
+                const deadlineWei = await contract.deadline().catch(() => 0);
+
+                const targetTCRO = ethers.formatEther(targetWei);
+                const raisedTCRO = ethers.formatEther(raisedWei);
+                
+                let imageUrl = "https://images.unsplash.com/photo-1488521787991-ed7bbaae773c?ixlib=rb-4.0.3";
+                let storyText = "Đang tải chi tiết...";
+
+                try {
+                  const docSnap = await getDoc(doc(db, "campaigns", address));
+                  if (docSnap.exists()) {
+                    imageUrl = docSnap.data().imageUrl || imageUrl;
+                    storyText = docSnap.data().story || storyText;
+                  }
+                } catch (fErr) { console.warn("Firebase bị chặn"); }
+
+                return { 
+                  address, title, target: targetTCRO, raised: raisedTCRO, 
+                  progress: Number(targetTCRO) > 0 ? (Number(raisedTCRO) / Number(targetTCRO)) * 100 : 0, 
+                  image: imageUrl, story: storyText, deadline: Number(deadlineWei) 
+                };
+              } catch (err) {
+                console.error("Lỗi nặng tại dự án:", address, err);
+                return null; 
+              }
             })
           );
-          setCampaignList(detailedCampaigns.reverse()); 
+          setCampaignList(detailedCampaigns.filter(c => c !== null).reverse()); 
         } catch (error) {
-          console.error("Lỗi:", error);
+          console.error("Lỗi lấy dữ liệu:", error);
         }
         setIsLoadingList(false);
       }

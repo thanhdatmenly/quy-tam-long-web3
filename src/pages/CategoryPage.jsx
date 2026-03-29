@@ -22,13 +22,14 @@ const CATEGORIES = [
 const CategoryPage = ({ account, factoryContract, signer }) => {
   const { categoryId } = useParams(); 
   
-  // === LOGIC XỬ LÝ KHI BẤM "XEM TẤT CẢ" ===
   const currentCategory = categoryId === "all" 
-    ? { id: "all", name: "Tất cả chiến dịch", icon: "https://cdn-icons-png.flaticon.com/512/718/718398.png" } // Icon trái đất cho "Tất cả"
+    ? { id: "all", name: "Tất cả chiến dịch", icon: "https://cdn-icons-png.flaticon.com/512/718/718398.png" } 
     : CATEGORIES.find(c => c.id === categoryId) || { name: "Danh mục", icon: "" };
 
   const [campaignList, setCampaignList] = useState([]); 
-  const [isLoadingList, setIsLoadingList] = useState(false);
+  
+  // SỬA LẠI TÊN BIẾN Ở ĐÂY CHO KHỚP VỚI HÀM GỌI PHÍA DƯỚI
+  const [isLoading, setIsLoading] = useState(false);
   
   const [selectedCampaign, setSelectedCampaign] = useState(null); 
   const [campaignState, setCampaignState] = useState({ contract: null }); 
@@ -39,58 +40,66 @@ const CategoryPage = ({ account, factoryContract, signer }) => {
 
   useEffect(() => {
     const fetchCategoryCampaigns = async () => {
-      if (factoryContract) { 
-        setIsLoadingList(true);
+      if (factoryContract) {
+        setIsLoading(true); // Bây giờ setIsLoading đã tồn tại, không còn lỗi nữa!
         try {
           const addresses = await factoryContract.getDeployedCampaigns();
+          
+          // DÒ TÌM PROVIDER THÔNG MINH (Ethers v6)
+          const provider = factoryContract.runner?.provider || factoryContract.provider;
+
           const detailedCampaigns = await Promise.all(
             addresses.map(async (address) => {
-              const contract = new ethers.Contract(address, campaignAbi.abi, factoryContract.runner);
-              const [title, targetWei, raisedWei, deadlineWei] = await Promise.all([
-                contract.title(), contract.getFunction("target")(), contract.raisedAmount(), contract.deadline()
-              ]);
-
-              const targetTCRO = ethers.formatEther(targetWei);
-              const raisedTCRO = ethers.formatEther(raisedWei);
-              let progressPercent = (Number(raisedTCRO) / Number(targetTCRO)) * 100;
-              if (progressPercent > 100) progressPercent = 100;
-
-              let imageUrl = "https://images.unsplash.com/photo-1488521787991-ed7bbaae773c?ixlib=rb-4.0.3"; 
-              let dbCategory = "khac"; 
-              let storyText = "Đang cập nhật câu chuyện chi tiết...";
-
               try {
-                const docSnap = await getDoc(doc(db, "campaigns", address));
-                if (docSnap.exists()) {
-                  const dbData = docSnap.data();
-                  if (dbData.imageUrl) imageUrl = dbData.imageUrl;
-                  if (dbData.category) dbCategory = dbData.category; 
-                  if (dbData.story) storyText = dbData.story;
-                }
-              } catch (error) {}
+                const contract = new ethers.Contract(address, campaignAbi.abi, provider);
+                
+                // Lấy thông tin cơ bản từ Blockchain
+                const [title, targetWei, raisedWei, deadlineWei] = await Promise.all([
+                  contract.title(),
+                  contract.getFunction("target")(),
+                  contract.raisedAmount(),
+                  contract.deadline()
+                ]);
 
-              return {
-                address, title, target: targetTCRO, raised: raisedTCRO, progress: progressPercent, image: imageUrl, 
-                category: dbCategory, deadline: Number(deadlineWei), story: storyText
-              };
+                const targetTCRO = ethers.formatEther(targetWei);
+                const raisedTCRO = ethers.formatEther(raisedWei);
+                
+                let imageUrl = "https://images.unsplash.com/photo-1488521787991-ed7bbaae773c?ixlib=rb-4.0.3";
+                let category = "khac";
+
+                // Lấy Category và Ảnh từ Firebase
+                try {
+                  const docSnap = await getDoc(doc(db, "campaigns", address));
+                  if (docSnap.exists()) {
+                    const dbData = docSnap.data();
+                    imageUrl = dbData.imageUrl || imageUrl;
+                    category = dbData.category || "khac";
+                  }
+                } catch (fErr) { console.warn("Firebase kẹt"); }
+
+                const campaignObj = { 
+                  address, title, target: targetTCRO, raised: raisedTCRO, 
+                  progress: (Number(raisedTCRO) / Number(targetTCRO)) * 100, 
+                  image: imageUrl, category, deadline: Number(deadlineWei) 
+                };
+
+                // LOGIC LỌC DỮ LIỆU CHUẨN
+                if (categoryId === "all" || category === categoryId) {
+                  return campaignObj;
+                }
+                return null;
+              } catch (err) { return null; }
             })
           );
-          
-          // === KIỂM TRA: Nếu là "all" thì gom hết, nếu không thì lọc theo danh mục ===
-          const filteredList = categoryId === "all" 
-            ? detailedCampaigns 
-            : detailedCampaigns.filter(camp => camp.category === categoryId);
-
-          setCampaignList(filteredList.reverse()); 
-
+          setCampaignList(detailedCampaigns.filter(c => c !== null).reverse());
         } catch (error) {
-          console.error("Lỗi:", error);
+          console.error("Lỗi trang danh mục:", error);
         }
-        setIsLoadingList(false);
+        setIsLoading(false);
       }
     };
     fetchCategoryCampaigns();
-  }, [factoryContract, categoryId]); 
+  }, [factoryContract, categoryId]); //categoryId thay đổi là load lại ngay
 
   const openCampaignDetails = async (campaign) => {
     try {
@@ -325,9 +334,9 @@ const CategoryPage = ({ account, factoryContract, signer }) => {
         </div>
       </div>
 
-      {isLoadingList ? (
-        <div style={{ textAlign: 'center', padding: '50px', color: '#e67e22' }}><h2>⏳ Đang tải dữ liệu...</h2></div>
-      ) : campaignList.length === 0 ? (
+        {isLoading ? (  
+          <div style={{ textAlign: 'center', padding: '50px', color: '#e67e22' }}><h2>⏳ Đang tải dữ liệu...</h2></div>
+        ) : campaignList.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '50px', color: '#7f8c8d', background: '#fff', borderRadius: '20px', border: '1px dashed #ccc' }}>
           <h3>Chưa có dự án nào thuộc mục này</h3>
         </div>
