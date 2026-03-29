@@ -1,0 +1,134 @@
+/* =========================================================
+   FOOTER.CSS - BỐ CỤC 3 CỘT HOÀN HẢO & SANG TRỌNG
+========================================================= */
+
+/* Lớp vỏ bọc ngoài cùng của Footer */
+.footer-glass {
+  background-color: #ffffff; /* Nền trắng sạch sẽ */
+  border-top: 1px solid #eaeaea;
+  padding: 60px 20px 40px 20px;
+  margin-top: 50px; /* Cách xa phần nội dung phía trên */
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+}
+
+/* Khung chứa nội dung - Giới hạn độ rộng và chia 3 cột */
+.footer-container {
+  max-width: 1200px;
+  margin: 0 auto; /* Căn giữa màn hình */
+  display: grid;
+  grid-template-columns: repeat(3, 1fr); /* Chiêu thức chia đúng 3 cột bằng nhau tăm tắp */
+  gap: 40px; /* Khoảng cách thở giữa 3 cột */
+  align-items: start; /* Ép tất cả các cột căn lên sát mép trên */
+}
+
+/* ------------------------------------------------ */
+/* CỘT 1 & 2: TYPOGRAPHY (CHỮ)                      */
+/* ------------------------------------------------ */
+.footer-fund-name,
+.footer-contact-title {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #2c3e50; /* Màu chữ than chì tối */
+  margin-top: 0;
+  margin-bottom: 20px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.footer-address,
+.footer-col-2 p {
+  color: #7f8c8d; /* Màu xám dịu */
+  line-height: 1.6;
+  font-size: 0.95rem;
+  margin-bottom: 12px;
+}
+
+/* Link số điện thoại và email */
+.footer-contact-link {
+  color: #27ae60; /* Màu xanh lá thân thiện */
+  text-decoration: none;
+  font-weight: 500;
+  transition: color 0.3s ease;
+}
+
+.footer-contact-link:hover {
+  color: #1abc9c; /* Hover đổi màu nhẹ */
+  text-decoration: underline;
+}
+
+/* ------------------------------------------------ */
+/* CỘT 3: WIDGET FACEBOOK (XỊN XÒ)                  */
+/* ------------------------------------------------ */
+.footer-col-3 {
+  display: flex;
+  justify-content: flex-start; 
+}
+
+/* Cái hộp trắng chứa Facebook */
+.footer-fb-box {
+  background: #ffffff;
+  border: 1px solid #dfe3e8;
+  border-radius: 8px;
+  padding: 15px;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.05); /* Đổ bóng nhẹ cho nổi lên */
+  width: 100%;
+  max-width: 280px; /* Ép chiều rộng cho giống Widget thật */
+}
+
+.footer-fb-text {
+  margin-bottom: 15px;
+}
+
+.footer-fb-fund {
+  font-size: 1.1rem;
+  font-weight: bold;
+  color: #1c1e21; /* Chữ màu xanh đen đặc trưng của FB */
+  margin: 0;
+}
+
+.footer-fb-btns {
+  display: flex;
+  gap: 10px; /* Khoảng cách giữa 2 nút FB */
+}
+
+/* Nút bấm Facebook */
+.footer-fb-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: #f0f2f5; /* Màu nền nút bấm xám nhạt của FB */
+  color: #1c1e21;
+  border: 1px solid #ccd0d5;
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+  flex: 1; /* Ép 2 nút rộng bằng nhau */
+}
+
+.footer-fb-btn:hover {
+  background-color: #e4e6eb; /* Đổi màu khi di chuột vào */
+}
+
+/* Icon bên trong nút FB */
+.footer-fb-icon {
+  width: 14px;
+  height: 14px;
+  margin-right: 6px;
+  object-fit: contain;
+}
+
+/* ------------------------------------------------ */
+/* TỐI ƯU CHO ĐIỆN THOẠI (RESPONSIVE)               */
+/* ------------------------------------------------ */
+@media (max-width: 768px) {
+  .footer-container {
+    grid-template-columns: 1fr; /* Nếu màn hình nhỏ, gộp 3 cột thành 1 cột dọc */
+    gap: 30px;
+  }
+  .footer-glass {
+    padding: 40px 20px;
+  }
+}

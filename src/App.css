@@ -1,0 +1,245 @@
+/* =========================================================
+   GIAO DIỆN SÁNG - QUỸ TẤM LÒNG WEB3 (FRIENDLY LIGHT THEME - OPTIMIZED LAYOUT)
+========================================================= */
+
+:root {
+  --bg-main: #f9fbfc; /* Nền trắng kem rất nhạt, dịu mắt */
+  --text-main: #2c3e50; /* Chữ màu than chì dễ đọc */
+  --text-muted: #7f8c8d; /* Chữ phụ màu xám */
+  --primary-green: #27ae60; /* Xanh lá tươi tắn */
+  --primary-teal: #1abc9c; /* Xanh teal dịu */
+  --primary-orange: #e67e22; /* Cam ấm áp */
+  --glass-bg: rgba(255, 255, 255, 0.9); /* Kính mờ màu trắng */
+  --glass-border: rgba(0, 0, 0, 0.05); /* Viền kính rất mờ */
+  --shadow-soft: 0 10px 40px rgba(0, 0, 0, 0.08); /* Bóng đổ 3D mềm mại */
+}
+
+/* 1. NỀN TỔNG THỂ VÀ CHỮ */
+body {
+  background-color: var(--bg-main) !important;
+  color: var(--text-main) !important;
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  margin: 0;
+  padding: 0;
+}
+
+/* Ép toàn bộ thẻ tiêu đề và chữ sang màu tối để hiển thị trên nền sáng */
+h1, h2, h3, h4, h5, p, span, div, td, th {
+  color: var(--text-main);
+}
+
+/* Giữ lại màu cho những chữ cần nổi bật */
+span[style*="color: var(--primary-green)"], 
+p[style*="color: var(--primary-green)"], 
+h3[style*="color: var(--primary-green)"],
+td[style*="color: var(--primary-green)"] {
+  color: var(--primary-green) !important;
+}
+span[style*="color: '#f39c12'"], 
+p[style*="color: '#f39c12'"] {
+  color: var(--primary-orange) !important;
+}
+p[style*="color: 'var(--text-muted)'"], 
+span[style*="color: 'var(--text-muted)'"] {
+  color: var(--text-muted) !important;
+}
+
+/* 2. HIỆU ỨNG KÍNH MỜ SÁNG (Dùng cho Header, Form, Khối chi tiết) */
+.glass-panel, 
+div[style*="background: 'rgba(0,0,0,0.3)'"],
+div[style*="background: 'rgba(255,255,255,0.05)'"],
+div[style*="background: 'rgba(0,0,0,0.2)'"] {
+  background: var(--glass-bg) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+  border: 1px solid var(--glass-border) !important;
+  box-shadow: var(--shadow-soft) !important;
+  border-radius: 16px !important;
+}
+
+/* 3. Ô NHẬP LIỆU (Inputs & Textarea) */
+input, textarea {
+  background: #ffffff !important;
+  color: var(--text-main) !important;
+  border: 1px solid #dcdde1 !important;
+  box-shadow: inset 0 2px 4px rgba(0,0,0,0.02) !important;
+  border-radius: 8px !important;
+  padding: 12px !important;
+}
+input::placeholder, textarea::placeholder {
+  color: #a4b0be !important;
+}
+input:focus, textarea:focus {
+  border: 1px solid var(--primary-teal) !important;
+  box-shadow: 0 0 0 3px rgba(26, 188, 156, 0.2) !important;
+  outline: none;
+}
+
+/* Ô tìm kiếm bo tròn kiểu TNVC */
+input[placeholder*="Tìm kiếm"] {
+  border-radius: 25px !important;
+  padding-left: 40px !important;
+}
+
+/* 4. LƯỚI THẺ DỰ ÁN (Trang chủ) */
+.campaign-grid {
+  display: grid;
+  /* --- ĐÃ SỬA: Tăng từ 300px lên 380px để thẻ bự ra bề ngang --- */
+  grid-template-columns: repeat(auto-fill, minmax(500px, 1fr));
+  gap: 40px; /* Tăng khoảng cách giữa các thẻ cho thoáng */
+  padding: 20px 0;
+}
+
+.campaign-card {
+  background: #ffffff !important;
+  border-radius: 20px;
+  overflow: hidden;
+  box-shadow: var(--shadow-soft) !important;
+  transition: transform 0.3s ease, box-shadow 0.3s ease;
+  border: 1px solid #f1f2f6 !important;
+}
+.campaign-card:hover {
+  transform: translateY(-8px);
+  box-shadow: 0 15px 40px rgba(0, 0, 0, 0.12) !important;
+}
+.card-image {
+  width: 100%;
+  height: 200px;
+  object-fit: cover;
+}
+.card-content {
+  padding: 25px;
+}
+.card-title {
+  font-size: 1.25rem;
+  font-weight: 700;
+  margin-bottom: 15px;
+  color: var(--text-main) !important;
+  line-height: 1.4;
+}
+
+/* 5. THANH TIẾN ĐỘ & NÚT BẤM */
+.progress-bar {
+  background-color: #ecf0f1 !important; /* Xám nhạt */
+  border-radius: 10px;
+  overflow: hidden;
+}
+.progress-fill {
+  background: linear-gradient(90deg, #2ecc71, #1abc9c) !important; /* Gradient dịu */
+  height: 100%;
+  border-radius: 10px;
+  transition: width 0.5s ease;
+}
+
+button {
+  transition: all 0.3s ease !important;
+  border-radius: 8px !important;
+  font-weight: bold !important;
+  cursor: pointer !important;
+}
+button:hover {
+  transform: translateY(-2px) !important;
+  filter: brightness(1.1) !important;
+  box-shadow: 0 5px 15px rgba(0,0,0,0.1) !important;
+}
+
+/* Nút "Ủng hộ ngay" màu cam ấm áp */
+.card-button {
+  width: 100%;
+  padding: 12px;
+  margin-top: 15px;
+  background: var(--primary-orange) !important;
+  color: white !important;
+  border: none !important;
+  font-size: 1rem;
+}
+
+/* 6. BẢNG QUẢN LÝ (Admin) & BẢNG VÀNG TRI ÂN */
+table {
+  background: white !important;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 5px 15px rgba(0,0,0,0.05);
+}
+th {
+  background: #f8f9fa !important;
+  color: var(--text-muted) !important;
+  font-weight: bold;
+  text-transform: uppercase;
+  font-size: 0.85rem;
+  letter-spacing: 0.5px;
+  border-bottom: 2px solid #ecf0f1 !important;
+  padding: 15px !important;
+}
+td {
+  border-bottom: 1px solid #ecf0f1 !important;
+  padding: 15px !important;
+}
+tr:hover td {
+  background-color: #fcfcfc !important;
+}
+
+/* Fix chữ màu tối trên banner trang chủ */
+div[style*="backgroundImage"] h2, 
+div[style*="backgroundImage"] p {
+  color: #ffffff !important;
+  text-shadow: 2px 2px 8px rgba(0,0,0,0.8) !important;
+}
+
+/* =========================================================
+   RE-LAYOUT - DI CHUYỂN CÁC MỤC CHO HÀI HÒA
+========================================================= */
+
+/* 1. Header re-layout */
+header {
+  display: flex !important;
+  justify-content: space-between !important;
+  align-items: center !important;
+  padding: 10px 20px !important;
+  background: var(--glass-bg) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+  border-bottom: 1px solid var(--glass-border) !important;
+}
+
+/* Cụm Logo và Tên bên trái */
+header > div:first-child {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+}
+
+/* Cụm Đăng Nhập/Quản Trị bên phải */
+header > div:last-child {
+  display: flex !important;
+  align-items: center !important;
+  gap: 15px !important;
+}
+
+/* 2. Banner re-layout */
+div[style*="backgroundImage"] {
+  display: flex !important;
+  justify-content: flex-start !important;
+  align-items: center !important;
+  padding: 10% !important;
+}
+
+/* 3. Khu vực tìm kiếm re-layout */
+.search-section {
+  display: flex !important;
+  justify-content: space-between !important;
+  align-items: center !important;
+  margin-bottom: 20px !important;
+}
+
+/* 4. Khu vực chi tiết re-layout */
+.campaign-details-section {
+  display: flex !important;
+  gap: 40px !important;
+  flex-wrap: wrap !important;
+}
+
+.campaign-details-info {
+  flex: 1 !important;
+  min-width: 300px !important;
+}
