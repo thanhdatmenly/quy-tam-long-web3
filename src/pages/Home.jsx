@@ -28,20 +28,17 @@ const Home = ({ account, factoryContract, signer }) => {
   const [selectedCampaign, setSelectedCampaign] = useState(null); 
   const [campaignState, setCampaignState] = useState({ contract: null }); 
   const [campaignData, setCampaignData] = useState({
-    title: "", target: "0", raised: "0", progress: 0, image: ""
+    title: "", target: "0", raised: "0", progress: 0, image: "", expenses: []
   });
   const [activeTab, setActiveTab] = useState("story"); 
 
-  // === DANH SÁCH DỰ ÁN ĐÃ LỌC ĐỂ TÍNH TOÁN TRANG ===
   const filteredCampaigns = campaignList.filter((camp) => camp.title.toLowerCase().includes(searchTerm.toLowerCase()));
-  const totalPages = Math.ceil(filteredCampaigns.length / 3); // Tính tổng số trang (Mỗi trang 3 thẻ)
+  const totalPages = Math.ceil(filteredCampaigns.length / 3); 
 
-  // === BỘ MÁY ĐIỀU KHIỂN LƯỚT MƯỢT VÀ THANH CHẤM ===
   const scrollRef = useRef(null);
   const [isHovered, setIsHovered] = useState(false);
   const [currentPage, setCurrentPage] = useState(0);
 
-  // Hàm tự chế tạo hiệu ứng lướt siêu mượt (Kéo dài trong 1 giây = 1000ms)
   const smoothScrollTo = (element, target, duration) => {
     const start = element.scrollLeft;
     const change = target - start;
@@ -50,22 +47,14 @@ const Home = ({ account, factoryContract, signer }) => {
     const animateScroll = (currentTime) => {
       const elapsed = currentTime - startTime;
       const progress = Math.min(elapsed / duration, 1);
-      
-      // Thuật toán EaseInOutCubic giúp khởi hành chậm, lướt nhanh ở giữa và phanh từ từ lại ở cuối
       const easeInOut = progress < 0.5 ? 4 * progress * progress * progress : 1 - Math.pow(-2 * progress + 2, 3) / 2;
-
       element.scrollLeft = start + change * easeInOut;
-
-      if (elapsed < duration) {
-        requestAnimationFrame(animateScroll);
-      } else {
-        element.scrollLeft = target; // Ép về đích chính xác
-      }
+      if (elapsed < duration) requestAnimationFrame(animateScroll);
+      else element.scrollLeft = target;
     };
     requestAnimationFrame(animateScroll);
   };
 
-  // Tự động lướt mỗi 5 giây
   useEffect(() => {
     let interval;
     if (!isHovered && filteredCampaigns.length > 0) {
@@ -74,54 +63,34 @@ const Home = ({ account, factoryContract, signer }) => {
           const container = scrollRef.current;
           const maxScroll = container.scrollWidth - container.clientWidth;
           const scrollAmount = container.clientWidth; 
-
           let nextTarget = container.scrollLeft + scrollAmount;
-          if (container.scrollLeft >= maxScroll - 20) {
-            nextTarget = 0; // Quay về đầu
-          }
-          
-          smoothScrollTo(container, nextTarget, 2000); // 1000ms = 1 giây để lướt chầm chậm
+          if (container.scrollLeft >= maxScroll - 20) nextTarget = 0; 
+          smoothScrollTo(container, nextTarget, 2000);
         }
-      }, 3000); 
+      }, 4000); 
     }
     return () => clearInterval(interval);
   }, [isHovered, filteredCampaigns.length]);
 
-  // Cập nhật cục màu cam trên thanh chấm khi người dùng dùng tay lướt
   const handleScroll = () => {
-    if (scrollRef.current) {
-      const container = scrollRef.current;
-      const page = Math.round(container.scrollLeft / container.clientWidth);
-      setCurrentPage(page);
-    }
+    if (scrollRef.current) setCurrentPage(Math.round(scrollRef.current.scrollLeft / scrollRef.current.clientWidth));
   };
-  // ==============================================
 
-useEffect(() => {
+  useEffect(() => {
     const fetchAllCampaigns = async () => {
       if (factoryContract) { 
         setIsLoadingList(true);
         try {
-          // 1. Lấy danh sách địa chỉ từ Blockchain
           const addresses = await factoryContract.getDeployedCampaigns();
-          
-          // 2. TÌM PROVIDER CHUẨN (Sửa lỗi gãy xích ở đây)
           const provider = factoryContract.runner?.provider || factoryContract.provider;
 
-          // TRONG Home.jsx - Đoạn map dự án
           const detailedCampaigns = await Promise.all(
             addresses.map(async (address) => {
               try {
                 const contract = new ethers.Contract(address, campaignAbi.abi, provider);
-                
-                // KIỂM TRA CODE: Xem địa chỉ này có thực sự là Contract không
                 const code = await provider.getCode(address);
-                if (code === "0x" || code === "0x0") {
-                  console.warn("Địa chỉ không phải Contract:", address);
-                  return null;
-                }
+                if (code === "0x" || code === "0x0") return null;
 
-                // Lấy thông tin (Bọc từng cái để tránh lỗi CALL_EXCEPTION)
                 const title = await contract.title().catch(() => "Dự án không tên");
                 const targetWei = await contract.getFunction("target")().catch(() => 0n);
                 const raisedWei = await contract.raisedAmount().catch(() => 0n);
@@ -132,30 +101,28 @@ useEffect(() => {
                 
                 let imageUrl = "https://images.unsplash.com/photo-1488521787991-ed7bbaae773c?ixlib=rb-4.0.3";
                 let storyText = "Đang tải chi tiết...";
+                let expenses = []; // Khởi tạo mảng sao kê
 
                 try {
                   const docSnap = await getDoc(doc(db, "campaigns", address));
                   if (docSnap.exists()) {
-                    imageUrl = docSnap.data().imageUrl || imageUrl;
-                    storyText = docSnap.data().story || storyText;
+                    const dbData = docSnap.data();
+                    imageUrl = dbData.imageUrl || imageUrl;
+                    storyText = dbData.story || storyText;
+                    if(dbData.expenses) expenses = dbData.expenses; // Hút dữ liệu sao kê
                   }
                 } catch (fErr) { console.warn("Firebase bị chặn"); }
 
                 return { 
                   address, title, target: targetTCRO, raised: raisedTCRO, 
                   progress: Number(targetTCRO) > 0 ? (Number(raisedTCRO) / Number(targetTCRO)) * 100 : 0, 
-                  image: imageUrl, story: storyText, deadline: Number(deadlineWei) 
+                  image: imageUrl, story: storyText, expenses: expenses, deadline: Number(deadlineWei) 
                 };
-              } catch (err) {
-                console.error("Lỗi nặng tại dự án:", address, err);
-                return null; 
-              }
+              } catch (err) { return null; }
             })
           );
           setCampaignList(detailedCampaigns.filter(c => c !== null).reverse()); 
-        } catch (error) {
-          console.error("Lỗi lấy dữ liệu:", error);
-        }
+        } catch (error) { console.error("Lỗi lấy dữ liệu:", error); }
         setIsLoadingList(false);
       }
     };
@@ -168,17 +135,22 @@ useEffect(() => {
       setActiveTab("story"); 
       setCampaignData({ ...campaign, deadline: 9999999999, owner: "Đang tải...", userContribution: "..." });
       
-      const contract = new ethers.Contract(campaign.address, campaignAbi.abi, signer);
+      const runner = signer || factoryContract.runner?.provider || factoryContract.provider;
+      const contract = new ethers.Contract(campaign.address, campaignAbi.abi, runner);
       setCampaignState({ contract });
-      const currentAddress = account !== "None" ? account : "0x0000000000000000000000000000000000000000";
+
+      const currentAddress = (account && account !== "None") ? account : "0x0000000000000000000000000000000000000000";
       const [deadlineWei, ownerAddress, userContributionWei] = await Promise.all([
         contract.deadline(), contract.owner(), contract.contributions(currentAddress) 
       ]);
 
-      setCampaignData({ ...campaign, deadline: Number(deadlineWei), owner: ownerAddress.toLowerCase(), userContribution: ethers.formatEther(userContributionWei) });
-    } catch (error) {
-      console.error("Lỗi:", error);
-    }
+      setCampaignData({ 
+        ...campaign, 
+        deadline: Number(deadlineWei), 
+        owner: ownerAddress.toLowerCase(), 
+        userContribution: ethers.formatEther(userContributionWei) 
+      });
+    } catch (error) { console.error("Lỗi:", error); }
   };
 
   const handleWithdraw = async () => {
@@ -188,9 +160,7 @@ useEffect(() => {
       await tx.wait();
       alert("🎉 Giải ngân thành công!");
       window.location.reload(); 
-    } catch (error) {
-      alert("Lỗi!");
-    }
+    } catch (error) { alert("Lỗi!"); }
   };
 
   const handleRefund = async () => {
@@ -200,9 +170,7 @@ useEffect(() => {
       await tx.wait();
       alert("✅ Đã hoàn tiền thành công!");
       window.location.reload();
-    } catch (error) {
-      alert("Lỗi!");
-    }
+    } catch (error) { alert("Lỗi!"); }
   };
 
   if (selectedCampaign) {
@@ -226,13 +194,62 @@ useEffect(() => {
           <div style={{ flex: '1 1 65%', minWidth: '300px' }}>
             <img src={campaignData.image} alt="Campaign" style={{ width: '100%', borderRadius: '12px', objectFit: 'cover', maxHeight: '500px' }} />
             <div style={{ marginTop: '20px', background: '#fff', borderRadius: '12px', border: '1px solid #eaeaea', overflow: 'hidden' }}>
-              <div style={{ display: 'flex', borderBottom: '1px solid #eaeaea' }}>
-                <div onClick={() => setActiveTab("story")} style={{ padding: '15px 20px', borderBottom: activeTab === "story" ? '3px solid #f39c12' : '3px solid transparent', color: activeTab === "story" ? '#f39c12' : '#7f8c8d', fontWeight: activeTab === "story" ? 'bold' : 'normal', cursor: 'pointer', transition: 'all 0.2s' }}>Câu chuyện & Hoạt động</div>
-                <div onClick={() => setActiveTab("supporters")} style={{ padding: '15px 20px', borderBottom: activeTab === "supporters" ? '3px solid #f39c12' : '3px solid transparent', color: activeTab === "supporters" ? '#f39c12' : '#7f8c8d', fontWeight: activeTab === "supporters" ? 'bold' : 'normal', cursor: 'pointer', transition: 'all 0.2s' }}>Danh sách ủng hộ</div>
+              <div style={{ display: 'flex', borderBottom: '1px solid #eaeaea', overflowX: 'auto' }}>
+                <div onClick={() => setActiveTab("story")} style={{ padding: '15px 20px', borderBottom: activeTab === "story" ? '3px solid #f39c12' : '3px solid transparent', color: activeTab === "story" ? '#f39c12' : '#7f8c8d', fontWeight: activeTab === "story" ? 'bold' : 'normal', cursor: 'pointer', transition: 'all 0.2s', whiteSpace: 'nowrap' }}>Câu chuyện & Hoạt động</div>
+                <div onClick={() => setActiveTab("supporters")} style={{ padding: '15px 20px', borderBottom: activeTab === "supporters" ? '3px solid #f39c12' : '3px solid transparent', color: activeTab === "supporters" ? '#f39c12' : '#7f8c8d', fontWeight: activeTab === "supporters" ? 'bold' : 'normal', cursor: 'pointer', transition: 'all 0.2s', whiteSpace: 'nowrap' }}>Danh sách ủng hộ</div>
+                {/* TAB SAO KÊ */}
+                <div onClick={() => setActiveTab("expenses")} style={{ padding: '15px 20px', borderBottom: activeTab === "expenses" ? '3px solid #f39c12' : '3px solid transparent', color: activeTab === "expenses" ? '#f39c12' : '#7f8c8d', fontWeight: activeTab === "expenses" ? 'bold' : 'normal', cursor: 'pointer', transition: 'all 0.2s', whiteSpace: 'nowrap' }}>📊 Sao kê minh bạch</div>
               </div>
               <div style={{ padding: '25px', color: '#4a4a4a', lineHeight: '1.8', minHeight: '300px' }}>
+                
                 {activeTab === "story" && <div style={{ whiteSpace: 'pre-wrap', fontSize: '1.05rem' }}>{campaignData.story}</div>}
+                
                 {activeTab === "supporters" && <div><h3 style={{ fontSize: '1.2rem', color: '#1a1a1a', marginBottom: '20px', marginTop: 0 }}>Danh sách người ủng hộ chiến dịch</h3><Memos state={campaignState} /></div>}
+                
+                {/* NỘI DUNG TAB SAO KÊ */}
+                {activeTab === "expenses" && (
+                  <div>
+                    <h3 style={{ fontSize: '1.2rem', color: '#1a1a1a', marginBottom: '20px', marginTop: 0 }}>Báo cáo chi tiêu dự án</h3>
+                    
+                    {(() => {
+                      const totalSpent = campaignData.expenses?.reduce((sum, exp) => sum + exp.amount, 0) || 0;
+                      const remaining = Number(campaignData.raised) - totalSpent;
+                      return (
+                        <div style={{ display: 'flex', gap: '15px', marginBottom: '30px', flexWrap: 'wrap' }}>
+                          <div style={{ background: '#f0fdf4', padding: '15px', borderRadius: '10px', flex: 1, minWidth: '150px', border: '1px solid #bbf7d0' }}>
+                            <p style={{ margin: '0 0 5px 0', fontSize: '0.85rem', color: '#166534' }}>Tổng đã quyên góp</p>
+                            <p style={{ margin: 0, fontSize: '1.2rem', fontWeight: 'bold', color: '#15803d' }}>{campaignData.raised} TCRO</p>
+                          </div>
+                          <div style={{ background: '#fef2f2', padding: '15px', borderRadius: '10px', flex: 1, minWidth: '150px', border: '1px solid #fecaca' }}>
+                            <p style={{ margin: '0 0 5px 0', fontSize: '0.85rem', color: '#991b1b' }}>Tổng đã chi tiêu</p>
+                            <p style={{ margin: 0, fontSize: '1.2rem', fontWeight: 'bold', color: '#b91c1c' }}>{totalSpent} TCRO</p>
+                          </div>
+                          <div style={{ background: '#f0f9ff', padding: '15px', borderRadius: '10px', flex: 1, minWidth: '150px', border: '1px solid #bae6fd' }}>
+                            <p style={{ margin: '0 0 5px 0', fontSize: '0.85rem', color: '#075985' }}>Còn tồn quỹ</p>
+                            <p style={{ margin: 0, fontSize: '1.2rem', fontWeight: 'bold', color: '#0369a1' }}>{remaining > 0 ? remaining.toFixed(4) : 0} TCRO</p>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    {(!campaignData.expenses || campaignData.expenses.length === 0) ? (
+                      <p style={{ textAlign: 'center', color: '#95a5a6', padding: '30px', border: '1px dashed #ccc', borderRadius: '10px' }}>Chưa có bản ghi chi tiêu nào được cập nhật.</p>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
+                        {campaignData.expenses.map((exp, idx) => (
+                          <div key={idx} style={{ display: 'flex', gap: '20px', padding: '20px', border: '1px solid #eaeaea', borderRadius: '12px', background: '#fcfcfc', alignItems: 'center' }}>
+                            <img src={exp.image} alt="Hóa đơn" style={{ width: '120px', height: '120px', objectFit: 'cover', borderRadius: '8px', border: '1px solid #ddd' }} />
+                            <div>
+                              <h4 style={{ margin: '0 0 8px 0', fontSize: '1.1rem', color: '#2c3e50' }}>{exp.name}</h4>
+                              <p style={{ margin: '0 0 8px 0', color: '#e74c3c', fontWeight: 'bold', fontSize: '1.1rem' }}>- {exp.amount} TCRO</p>
+                              <p style={{ margin: 0, fontSize: '0.85rem', color: '#7f8c8d' }}>📅 {new Date(exp.date).toLocaleDateString('vi-VN')} {new Date(exp.date).toLocaleTimeString('vi-VN')}</p>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -276,6 +293,19 @@ useEffect(() => {
                   account === "None" || !account ? <button onClick={() => alert("Vui lòng đăng nhập ví ở góc trên!")} style={{ width: '100%', padding: '15px', background: '#f0f0f0', color: '#a0a0a0', border: 'none', borderRadius: '8px', fontWeight: 'bold', cursor: 'not-allowed', fontSize: '1rem' }}>🔒 Đăng nhập để ủng hộ</button> : <Buy state={campaignState} />
                 )}
               </div>
+              
+              {/* NÚT KIỂM TRA BLOCKCHAIN CHUẨN CRONOS EXPLORER */}
+              <div style={{ marginTop: '20px', textAlign: 'center', borderTop: '1px solid #eee', paddingTop: '15px' }}>
+                <a 
+                  href={`https://explorer.cronos.org/testnet/address/${campaignData.address}`} 
+                  target="_blank" 
+                  rel="noreferrer" 
+                  style={{ color: '#2980b9', fontSize: '0.9rem', textDecoration: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}
+                >
+                  🔍 Xác minh dòng tiền trên Blockchain
+                </a>
+              </div>
+
             </div>
           </div>
         </div>
@@ -314,12 +344,9 @@ useEffect(() => {
         </div>
 
         <div style={{ maxWidth: '1190px', margin: '0 auto' }}>
-          
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '20px', padding: '0 10px' }}>
             <h2 style={{ margin: 0, fontSize: '1.8rem', color: '#4a4a4a', fontWeight: 'bold' }}>Chiến dịch của Tổ chức / Cá nhân</h2>
-            <Link to="/category/all" style={{ textDecoration: 'none', color: '#7f8c8d', fontWeight: 'bold', fontSize: '0.95rem', transition: 'color 0.2s' }} onMouseOver={(e) => e.target.style.color = '#e67e22'} onMouseOut={(e) => e.target.style.color = '#7f8c8d'}>
-              Xem tất cả ➔
-            </Link>
+            <Link to="/category/all" style={{ textDecoration: 'none', color: '#7f8c8d', fontWeight: 'bold', fontSize: '0.95rem', transition: 'color 0.2s' }} onMouseOver={(e) => e.target.style.color = '#e67e22'} onMouseOut={(e) => e.target.style.color = '#7f8c8d'}>Xem tất cả ➔</Link>
           </div>
 
           {isLoadingList ? (
@@ -328,37 +355,9 @@ useEffect(() => {
             <p style={{color: 'var(--text-muted)', textAlign: 'center'}}>Không tìm thấy dự án nào.</p>
           ) : (
             <>
-              {/* KHU VỰC THẺ CUỘN */}
-              <div 
-                ref={scrollRef}
-                onMouseEnter={() => setIsHovered(true)} 
-                onMouseLeave={() => setIsHovered(false)} 
-                onScroll={handleScroll} // Bắt sự kiện cuộn để cập nhật cục chấm
-                style={{ 
-                  display: 'flex', 
-                  gap: '25px', 
-                  overflowX: 'auto', 
-                  paddingBottom: '10px', // Đã thu hẹp lại để nhường chỗ cho thanh chấm
-                  scrollbarWidth: 'none', 
-                  msOverflowStyle: 'none'
-                  // XÓA scrollSnapType ĐỂ HÀM TỰ CHẾ CHẠY MƯỢT NHẤT CÓ THỂ
-                }}
-              >
+              <div ref={scrollRef} onMouseEnter={() => setIsHovered(true)} onMouseLeave={() => setIsHovered(false)} onScroll={handleScroll} style={{ display: 'flex', gap: '25px', overflowX: 'auto', paddingBottom: '10px', scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
                 {filteredCampaigns.map((camp) => (
-                  <div 
-                    key={camp.address}
-                    onClick={() => openCampaignDetails(camp)}
-                    style={{
-                      minWidth: '380px', maxWidth: '380px', flex: '0 0 auto', 
-                      background: '#fff', borderRadius: '20px', overflow: 'hidden',
-                      boxShadow: '0 4px 15px rgba(0,0,0,0.06)', cursor: 'pointer',
-                      transition: 'transform 0.2s ease', border: '1px solid #f1f2f6',
-                      display: 'flex', flexDirection: 'column'
-                    }}
-                    onMouseOver={(e) => e.currentTarget.style.transform = 'translateY(-6px)'}
-                    onMouseOut={(e) => e.currentTarget.style.transform = 'translateY(0)'}
-                  >
-                    
+                  <div key={camp.address} onClick={() => openCampaignDetails(camp)} style={{ minWidth: '380px', maxWidth: '380px', flex: '0 0 auto', background: '#fff', borderRadius: '20px', overflow: 'hidden', boxShadow: '0 4px 15px rgba(0,0,0,0.06)', cursor: 'pointer', transition: 'transform 0.2s ease', border: '1px solid #f1f2f6', display: 'flex', flexDirection: 'column' }} onMouseOver={(e) => e.currentTarget.style.transform = 'translateY(-6px)'} onMouseOut={(e) => e.currentTarget.style.transform = 'translateY(0)'}>
                     <div style={{ position: 'relative', height: '400px', width: '100%' }}>
                       <img src={camp.image} alt={camp.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                       <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, background: 'linear-gradient(to top, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.6) 40%, transparent 100%)', padding: '20px', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' }}>
@@ -366,15 +365,10 @@ useEffect(() => {
                           <span style={{ color: '#fff', fontWeight: 'bold', fontSize: '1.2rem', textShadow: '1px 1px 3px rgba(0,0,0,0.5)' }}>{camp.raised} TCRO</span>
                           <span style={{ color: '#fff', fontWeight: 'bold', fontSize: '1rem', textShadow: '1px 1px 3px rgba(0,0,0,0.5)' }}>{camp.progress.toFixed(0)}%</span>
                         </div>
-                        <div style={{ width: 'calc(100% - 70px)', height: '6px', background: 'rgba(255,255,255,0.3)', borderRadius: '3px', overflow: 'hidden' }}>
-                          <div style={{ width: `${camp.progress}%`, height: '100%', background: 'linear-gradient(90deg, #f39c12, #e67e22)', borderRadius: '3px' }}></div>
-                        </div>
+                        <div style={{ width: 'calc(100% - 70px)', height: '6px', background: 'rgba(255,255,255,0.3)', borderRadius: '3px', overflow: 'hidden' }}><div style={{ width: `${camp.progress}%`, height: '100%', background: 'linear-gradient(90deg, #f39c12, #e67e22)', borderRadius: '3px' }}></div></div>
                       </div>
-                      <div style={{ position: 'absolute', bottom: '15px', right: '15px', width: '50px', height: '50px', background: '#ffffff', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 4px 10px rgba(0,0,0,0.3)', zIndex: 2 }}>
-                        <span style={{ fontSize: '1.4rem' }}>🧡</span>
-                      </div>
+                      <div style={{ position: 'absolute', bottom: '15px', right: '15px', width: '50px', height: '50px', background: '#ffffff', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 4px 10px rgba(0,0,0,0.3)', zIndex: 2 }}><span style={{ fontSize: '1.4rem' }}>🧡</span></div>
                     </div>
-
                     <div style={{ padding: '20px', background: '#fff', flexGrow: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
                       <h3 style={{ margin: '0 0 10px 0', fontSize: '1.1rem', color: '#1a1a1a', lineHeight: '1.4' }}>{camp.title}</h3>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '15px', paddingTop: '15px', borderTop: '1px solid #f1f2f6' }}>
@@ -384,49 +378,23 @@ useEffect(() => {
                           const timeLeft = camp.deadline - currentTime;
                           const daysLeft = timeLeft > 0 ? Math.ceil(timeLeft / (24 * 60 * 60)) : 0;
                           const isEnded = currentTime >= camp.deadline;
-                          return (
-                            <span style={{ color: isEnded ? '#e74c3c' : '#7f8c8d', fontSize: '0.85rem', fontWeight: isEnded ? 'bold' : 'normal', display: 'flex', alignItems: 'center', gap: '5px' }}>
-                              {isEnded ? "Đã kết thúc" : `⏳ Còn ${daysLeft} ngày`}
-                            </span>
-                          );
+                          return <span style={{ color: isEnded ? '#e74c3c' : '#7f8c8d', fontSize: '0.85rem', fontWeight: isEnded ? 'bold' : 'normal', display: 'flex', alignItems: 'center', gap: '5px' }}>{isEnded ? "Đã kết thúc" : `⏳ Còn ${daysLeft} ngày`}</span>;
                         })()}
                       </div>
                     </div>
-
                   </div>
                 ))}
               </div>
-
-              {/* === THANH CHẤM (PAGINATION DOTS) BÊN DƯỚI === */}
               {totalPages > 1 && (
                 <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', marginTop: '20px', marginBottom: '20px' }}>
                   {Array.from({ length: totalPages }).map((_, index) => (
-                    <div
-                      key={index}
-                      onClick={() => {
-                        if (scrollRef.current) {
-                          // Bấm vào chấm nào là lướt mượt mà đến trang đó
-                          smoothScrollTo(scrollRef.current, index * scrollRef.current.clientWidth, 1500);
-                        }
-                      }}
-                      style={{
-                        height: '10px',
-                        width: currentPage === index ? '30px' : '10px', // Đang ở trang nào thì chấm đó dài ra thành viên thuốc
-                        backgroundColor: currentPage === index ? '#f39c12' : '#ffeaa7', // Đổi màu cam tươi
-                        borderRadius: '10px',
-                        transition: 'all 0.3s ease',
-                        cursor: 'pointer'
-                      }}
-                    />
+                    <div key={index} onClick={() => { if (scrollRef.current) smoothScrollTo(scrollRef.current, index * scrollRef.current.clientWidth, 1500); }} style={{ height: '10px', width: currentPage === index ? '30px' : '10px', backgroundColor: currentPage === index ? '#f39c12' : '#ffeaa7', borderRadius: '10px', transition: 'all 0.3s ease', cursor: 'pointer' }} />
                   ))}
                 </div>
               )}
-              {/* ============================================= */}
-
             </>
           )}
         </div>
-
       </div>
     </main>
   );

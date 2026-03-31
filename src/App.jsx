@@ -50,34 +50,61 @@ useEffect(() => {
     };
     checkConnection();
   }, []);
-  // HÀM ĐĂNG NHẬP BẰNG TAY
-  const connectWallet = async () => {
-    try {
-      if (window.ethereum) {
-        // THÊM ĐOẠN NÀY: Ép chuyển sang mạng Cronos (Chain ID 338 = 0x152)
-      await window.ethereum.request({
-        method: 'wallet_switchEthereumChain',
-        params: [{ chainId: '0x152' }], 
-      });
-        const accounts = await window.ethereum.request({ method: "eth_requestAccounts" });
-        const provider = new ethers.BrowserProvider(window.ethereum);
-        const signerWallet = await provider.getSigner();
-        
-        const writeFactory = new ethers.Contract(factoryAddress, factoryAbi.abi, signerWallet);
-        
-        setAccount(accounts[0]);
-        setSigner(signerWallet);
-        setFactoryContract(writeFactory);
-
-        window.ethereum.on("chainChanged", () => window.location.reload());
-        window.ethereum.on("accountsChanged", () => window.location.reload());
-      } else {
-        alert("Vui lòng cài đặt MetaMask!");
+const connectWallet = async () => {
+  try {
+    if (window.ethereum) {
+      const chainId = '0x152'; // Cronos zkEVM Testnet
+      
+      try {
+        // Bước 1: Thử chuyển sang mạng Cronos
+        await window.ethereum.request({
+          method: 'wallet_switchEthereumChain',
+          params: [{ chainId: chainId }],
+        });
+      } catch (switchError) {
+        // Bước 2: Nếu mạng chưa có trong ví (Lỗi 4902), thì yêu cầu thêm mạng mới
+        if (switchError.code === 4902) {
+          try {
+            await window.ethereum.request({
+              method: 'wallet_addEthereumChain',
+              params: [
+                {
+                  chainId: chainId,
+                  chainName: 'Cronos zkEVM Testnet',
+                  nativeCurrency: {
+                    name: 'Cronos',
+                    symbol: 'TCRO',
+                    decimals: 18
+                  },
+                  rpcUrls: ['https://evm-t3.cronos.org'],
+                  blockExplorerUrls: ['https://cronos.org/explorer/testnet3']
+                },
+              ],
+            });
+          } catch (addError) {
+            console.error("Khách từ chối thêm mạng:", addError);
+          }
+        }
       }
-    } catch (error) {
-      console.log("Khách đã hủy đăng nhập:", error);
+
+      // Sau khi đã đảm bảo mạng chuẩn, mới bắt đầu đăng nhập
+      const accounts = await window.ethereum.request({ method: "eth_requestAccounts" });
+      const provider = new ethers.BrowserProvider(window.ethereum);
+      const signerWallet = await provider.getSigner();
+      
+      const writeFactory = new ethers.Contract(factoryAddress, factoryAbi.abi, signerWallet);
+      
+      setAccount(accounts[0]);
+      setSigner(signerWallet);
+      setFactoryContract(writeFactory);
+
+    } else {
+      alert("Vui lòng cài đặt MetaMask!");
     }
-  };
+  } catch (error) {
+    console.log("Lỗi đăng nhập:", error);
+  }
+};
 
   // === 2. HÀM ĐĂNG XUẤT ===
 const disconnectWallet = () => {

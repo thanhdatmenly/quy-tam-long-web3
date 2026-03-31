@@ -27,33 +27,31 @@ const CategoryPage = ({ account, factoryContract, signer }) => {
     : CATEGORIES.find(c => c.id === categoryId) || { name: "Danh mục", icon: "" };
 
   const [campaignList, setCampaignList] = useState([]); 
-  
-  // SỬA LẠI TÊN BIẾN Ở ĐÂY CHO KHỚP VỚI HÀM GỌI PHÍA DƯỚI
-  const [isLoading, setIsLoading] = useState(false);
-  
+  const [isLoading, setIsLoading] = useState(false); 
   const [selectedCampaign, setSelectedCampaign] = useState(null); 
   const [campaignState, setCampaignState] = useState({ contract: null }); 
+  
+  // THÊM: Biến expenses: [] vào state ban đầu
   const [campaignData, setCampaignData] = useState({
-    title: "", target: "0", raised: "0", progress: 0, image: ""
+    title: "", target: "0", raised: "0", progress: 0, image: "", expenses: []
   });
   const [activeTab, setActiveTab] = useState("story");
 
   useEffect(() => {
     const fetchCategoryCampaigns = async () => {
       if (factoryContract) {
-        setIsLoading(true); // Bây giờ setIsLoading đã tồn tại, không còn lỗi nữa!
+        setIsLoading(true); 
         try {
           const addresses = await factoryContract.getDeployedCampaigns();
-          
-          // DÒ TÌM PROVIDER THÔNG MINH (Ethers v6)
           const provider = factoryContract.runner?.provider || factoryContract.provider;
 
           const detailedCampaigns = await Promise.all(
             addresses.map(async (address) => {
               try {
                 const contract = new ethers.Contract(address, campaignAbi.abi, provider);
-                
-                // Lấy thông tin cơ bản từ Blockchain
+                const code = await provider.getCode(address);
+                if (code === "0x") return null;
+
                 const [title, targetWei, raisedWei, deadlineWei] = await Promise.all([
                   contract.title(),
                   contract.getFunction("target")(),
@@ -66,24 +64,24 @@ const CategoryPage = ({ account, factoryContract, signer }) => {
                 
                 let imageUrl = "https://images.unsplash.com/photo-1488521787991-ed7bbaae773c?ixlib=rb-4.0.3";
                 let category = "khac";
+                let expenses = []; // THÊM: Khởi tạo mảng sao kê
 
-                // Lấy Category và Ảnh từ Firebase
                 try {
                   const docSnap = await getDoc(doc(db, "campaigns", address));
                   if (docSnap.exists()) {
                     const dbData = docSnap.data();
                     imageUrl = dbData.imageUrl || imageUrl;
                     category = dbData.category || "khac";
+                    if(dbData.expenses) expenses = dbData.expenses; // THÊM: Hút sao kê từ Firebase
                   }
                 } catch (fErr) { console.warn("Firebase kẹt"); }
 
                 const campaignObj = { 
                   address, title, target: targetTCRO, raised: raisedTCRO, 
                   progress: (Number(raisedTCRO) / Number(targetTCRO)) * 100, 
-                  image: imageUrl, category, deadline: Number(deadlineWei) 
+                  image: imageUrl, category, expenses: expenses, deadline: Number(deadlineWei) 
                 };
 
-                // LOGIC LỌC DỮ LIỆU CHUẨN
                 if (categoryId === "all" || category === categoryId) {
                   return campaignObj;
                 }
@@ -99,9 +97,9 @@ const CategoryPage = ({ account, factoryContract, signer }) => {
       }
     };
     fetchCategoryCampaigns();
-  }, [factoryContract, categoryId]); //categoryId thay đổi là load lại ngay
+  }, [factoryContract, categoryId]);
 
-  const openCampaignDetails = async (campaign) => {
+const openCampaignDetails = async (campaign) => {
     try {
       setSelectedCampaign(campaign.address); 
       setActiveTab("story"); 
@@ -109,25 +107,35 @@ const CategoryPage = ({ account, factoryContract, signer }) => {
         ...campaign, 
         deadline: 9999999999, 
         owner: "Đang tải...",
-        userContribution: "..." 
+        userContribution: "...",
+        isWithdrawn: false // Thêm trạng thái mặc định
       });
       
-      const contract = new ethers.Contract(campaign.address, campaignAbi.abi, signer);
+      const runner = signer || factoryContract.runner?.provider || factoryContract.provider;
+      const provider = factoryContract.runner?.provider || factoryContract.provider; // Lấy provider để soi két
+      
+      const contract = new ethers.Contract(campaign.address, campaignAbi.abi, runner);
       setCampaignState({ contract });
       
-      const currentAddress = account !== "None" ? account : "0x0000000000000000000000000000000000000000";
+      const currentAddress = (account && account !== "None") ? account : "0x0000000000000000000000000000000000000000";
 
-      const [deadlineWei, ownerAddress, userContributionWei] = await Promise.all([
+      // Kéo thêm số dư (balance) của két sắt từ Blockchain về
+      const [deadlineWei, ownerAddress, userContributionWei, balanceWei] = await Promise.all([
         contract.deadline(),
         contract.owner(),
-        contract.contributions(currentAddress) 
+        contract.contributions(currentAddress),
+        provider.getBalance(campaign.address) // SOI SỐ DƯ HIỆN TẠI
       ]);
+
+      // Nếu két sắt = 0 VÀ đã gọi vốn được > 0 => Chắc chắn là đã rút tiền!
+      const isWithdrawnStatus = balanceWei === 0n && Number(campaign.raised) > 0;
 
       setCampaignData({
         ...campaign, 
         deadline: Number(deadlineWei), 
         owner: ownerAddress.toLowerCase(),
-        userContribution: ethers.formatEther(userContributionWei)
+        userContribution: ethers.formatEther(userContributionWei),
+        isWithdrawn: isWithdrawnStatus // Lưu vào state để dùng
       });
       
     } catch (error) {
@@ -205,13 +213,13 @@ const CategoryPage = ({ account, factoryContract, signer }) => {
             
             <div style={{ marginTop: '20px', background: '#fff', borderRadius: '12px', border: '1px solid #eaeaea', overflow: 'hidden' }}>
               
-              <div style={{ display: 'flex', borderBottom: '1px solid #eaeaea' }}>
+              <div style={{ display: 'flex', borderBottom: '1px solid #eaeaea', overflowX: 'auto' }}>
                 <div 
                   onClick={() => setActiveTab("story")}
                   style={{ 
                     padding: '15px 20px', borderBottom: activeTab === "story" ? '3px solid #f39c12' : '3px solid transparent', 
                     color: activeTab === "story" ? '#f39c12' : '#7f8c8d', fontWeight: activeTab === "story" ? 'bold' : 'normal', 
-                    cursor: 'pointer', transition: 'all 0.2s'
+                    cursor: 'pointer', transition: 'all 0.2s', whiteSpace: 'nowrap'
                   }}>
                   Câu chuyện & Hoạt động
                 </div>
@@ -220,9 +228,19 @@ const CategoryPage = ({ account, factoryContract, signer }) => {
                   style={{ 
                     padding: '15px 20px', borderBottom: activeTab === "supporters" ? '3px solid #f39c12' : '3px solid transparent', 
                     color: activeTab === "supporters" ? '#f39c12' : '#7f8c8d', fontWeight: activeTab === "supporters" ? 'bold' : 'normal', 
-                    cursor: 'pointer', transition: 'all 0.2s'
+                    cursor: 'pointer', transition: 'all 0.2s', whiteSpace: 'nowrap'
                   }}>
                   Danh sách ủng hộ
+                </div>
+                {/* THÊM: Tab Sao kê minh bạch */}
+                <div 
+                  onClick={() => setActiveTab("expenses")}
+                  style={{ 
+                    padding: '15px 20px', borderBottom: activeTab === "expenses" ? '3px solid #f39c12' : '3px solid transparent', 
+                    color: activeTab === "expenses" ? '#f39c12' : '#7f8c8d', fontWeight: activeTab === "expenses" ? 'bold' : 'normal', 
+                    cursor: 'pointer', transition: 'all 0.2s', whiteSpace: 'nowrap'
+                  }}>
+                  📊 Sao kê minh bạch
                 </div>
               </div>
               
@@ -232,10 +250,56 @@ const CategoryPage = ({ account, factoryContract, signer }) => {
                     {campaignData.story}
                   </div>
                 )}
+                
                 {activeTab === "supporters" && (
                   <div>
                     <h3 style={{ fontSize: '1.2rem', color: '#1a1a1a', marginBottom: '20px', marginTop: 0 }}>Danh sách người ủng hộ chiến dịch</h3>
                     <Memos state={campaignState} />
+                  </div>
+                )}
+
+                {/* THÊM: Nội dung tab Sao kê */}
+                {activeTab === "expenses" && (
+                  <div>
+                    <h3 style={{ fontSize: '1.2rem', color: '#1a1a1a', marginBottom: '20px', marginTop: 0 }}>Báo cáo chi tiêu dự án</h3>
+                    
+                    {(() => {
+                      const totalSpent = campaignData.expenses?.reduce((sum, exp) => sum + exp.amount, 0) || 0;
+                      const remaining = Number(campaignData.raised) - totalSpent;
+                      return (
+                        <div style={{ display: 'flex', gap: '15px', marginBottom: '30px', flexWrap: 'wrap' }}>
+                          <div style={{ background: '#f0fdf4', padding: '15px', borderRadius: '10px', flex: 1, minWidth: '150px', border: '1px solid #bbf7d0' }}>
+                            <p style={{ margin: '0 0 5px 0', fontSize: '0.85rem', color: '#166534' }}>Tổng đã quyên góp</p>
+                            <p style={{ margin: 0, fontSize: '1.2rem', fontWeight: 'bold', color: '#15803d' }}>{campaignData.raised} TCRO</p>
+                          </div>
+                          <div style={{ background: '#fef2f2', padding: '15px', borderRadius: '10px', flex: 1, minWidth: '150px', border: '1px solid #fecaca' }}>
+                            <p style={{ margin: '0 0 5px 0', fontSize: '0.85rem', color: '#991b1b' }}>Tổng đã chi tiêu</p>
+                            <p style={{ margin: 0, fontSize: '1.2rem', fontWeight: 'bold', color: '#b91c1c' }}>{totalSpent} TCRO</p>
+                          </div>
+                          <div style={{ background: '#f0f9ff', padding: '15px', borderRadius: '10px', flex: 1, minWidth: '150px', border: '1px solid #bae6fd' }}>
+                            <p style={{ margin: '0 0 5px 0', fontSize: '0.85rem', color: '#075985' }}>Còn tồn quỹ</p>
+                            <p style={{ margin: 0, fontSize: '1.2rem', fontWeight: 'bold', color: '#0369a1' }}>{remaining > 0 ? remaining.toFixed(4) : 0} TCRO</p>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    {(!campaignData.expenses || campaignData.expenses.length === 0) ? (
+                      <p style={{ textAlign: 'center', color: '#95a5a6', padding: '30px', border: '1px dashed #ccc', borderRadius: '10px' }}>Chưa có bản ghi chi tiêu nào được cập nhật.</p>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
+                        {campaignData.expenses.map((exp, idx) => (
+                          <div key={idx} style={{ display: 'flex', gap: '20px', padding: '20px', border: '1px solid #eaeaea', borderRadius: '12px', background: '#fcfcfc', alignItems: 'center' }}>
+                            <img src={exp.image} alt="Hóa đơn" style={{ width: '120px', height: '120px', objectFit: 'cover', borderRadius: '8px', border: '1px solid #ddd' }} />
+                            <div>
+                              <h4 style={{ margin: '0 0 8px 0', fontSize: '1.1rem', color: '#2c3e50' }}>{exp.name}</h4>
+                              <p style={{ margin: '0 0 8px 0', color: '#e74c3c', fontWeight: 'bold', fontSize: '1.1rem' }}>- {exp.amount} TCRO</p>
+                              <p style={{ margin: 0, fontSize: '0.85rem', color: '#7f8c8d' }}>📅 {new Date(exp.date).toLocaleDateString('vi-VN')} {new Date(exp.date).toLocaleTimeString('vi-VN')}</p>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -309,6 +373,19 @@ const CategoryPage = ({ account, factoryContract, signer }) => {
                   )
                 )}
               </div>
+
+              {/* THÊM: Nút Blockchain ở panel bên phải */}
+              <div style={{ marginTop: '20px', textAlign: 'center', borderTop: '1px solid #eee', paddingTop: '15px' }}>
+                <a 
+                  href={`https://cronos.org/explorer/testnet3/address/${campaignData.address}`} 
+                  target="_blank" 
+                  rel="noreferrer" 
+                  style={{ color: '#2980b9', fontSize: '0.9rem', textDecoration: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}
+                >
+                  🔍 Xác minh dòng tiền trên Blockchain
+                </a>
+              </div>
+
             </div>
           </div>
         </div>
@@ -334,9 +411,9 @@ const CategoryPage = ({ account, factoryContract, signer }) => {
         </div>
       </div>
 
-        {isLoading ? (  
-          <div style={{ textAlign: 'center', padding: '50px', color: '#e67e22' }}><h2>⏳ Đang tải dữ liệu...</h2></div>
-        ) : campaignList.length === 0 ? (
+      {isLoading ? (
+        <div style={{ textAlign: 'center', padding: '50px', color: '#e67e22' }}><h2>⏳ Đang tải dữ liệu...</h2></div>
+      ) : campaignList.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '50px', color: '#7f8c8d', background: '#fff', borderRadius: '20px', border: '1px dashed #ccc' }}>
           <h3>Chưa có dự án nào thuộc mục này</h3>
         </div>
