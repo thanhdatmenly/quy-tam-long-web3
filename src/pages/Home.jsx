@@ -101,7 +101,7 @@ const Home = ({ account, factoryContract, signer }) => {
                 
                 let imageUrl = "https://images.unsplash.com/photo-1488521787991-ed7bbaae773c?ixlib=rb-4.0.3";
                 let storyText = "Đang tải chi tiết...";
-                let expenses = []; // Khởi tạo mảng sao kê
+                let expenses = []; 
 
                 try {
                   const docSnap = await getDoc(doc(db, "campaigns", address));
@@ -109,7 +109,7 @@ const Home = ({ account, factoryContract, signer }) => {
                     const dbData = docSnap.data();
                     imageUrl = dbData.imageUrl || imageUrl;
                     storyText = dbData.story || storyText;
-                    if(dbData.expenses) expenses = dbData.expenses; // Hút dữ liệu sao kê
+                    if(dbData.expenses) expenses = dbData.expenses; 
                   }
                 } catch (fErr) { console.warn("Firebase bị chặn"); }
 
@@ -133,24 +133,43 @@ const Home = ({ account, factoryContract, signer }) => {
     try {
       setSelectedCampaign(campaign.address); 
       setActiveTab("story"); 
-      setCampaignData({ ...campaign, deadline: 9999999999, owner: "Đang tải...", userContribution: "..." });
+      setCampaignData({
+        ...campaign, 
+        deadline: 9999999999, 
+        owner: "Đang tải...",
+        userContribution: "...",
+        isWithdrawn: false 
+      });
       
       const runner = signer || factoryContract.runner?.provider || factoryContract.provider;
+      const checkProvider = factoryContract.runner?.provider || factoryContract.provider; 
+      
       const contract = new ethers.Contract(campaign.address, campaignAbi.abi, runner);
       setCampaignState({ contract });
-
+      
       const currentAddress = (account && account !== "None") ? account : "0x0000000000000000000000000000000000000000";
-      const [deadlineWei, ownerAddress, userContributionWei] = await Promise.all([
-        contract.deadline(), contract.owner(), contract.contributions(currentAddress) 
+
+      const [deadlineWei, ownerAddress, userContributionWei, balanceWei] = await Promise.all([
+        contract.deadline().catch(() => 0n),
+        contract.owner().catch(() => ""),
+        contract.contributions(currentAddress).catch(() => 0n),
+        checkProvider.getBalance(campaign.address).catch(() => 0n) 
       ]);
 
-      setCampaignData({ 
+      const balanceInTCRO = Number(ethers.formatEther(balanceWei));
+      const isWithdrawnStatus = balanceInTCRO < 0.00001 && Number(campaign.raised) > 0;
+
+      setCampaignData({
         ...campaign, 
         deadline: Number(deadlineWei), 
-        owner: ownerAddress.toLowerCase(), 
-        userContribution: ethers.formatEther(userContributionWei) 
+        owner: ownerAddress.toLowerCase(),
+        userContribution: ethers.formatEther(userContributionWei),
+        isWithdrawn: isWithdrawnStatus 
       });
-    } catch (error) { console.error("Lỗi:", error); }
+      
+    } catch (error) {
+      console.error("Lỗi khi tải chi tiết dự án:", error);
+    }
   };
 
   const handleWithdraw = async () => {
@@ -197,7 +216,6 @@ const Home = ({ account, factoryContract, signer }) => {
               <div style={{ display: 'flex', borderBottom: '1px solid #eaeaea', overflowX: 'auto' }}>
                 <div onClick={() => setActiveTab("story")} style={{ padding: '15px 20px', borderBottom: activeTab === "story" ? '3px solid #f39c12' : '3px solid transparent', color: activeTab === "story" ? '#f39c12' : '#7f8c8d', fontWeight: activeTab === "story" ? 'bold' : 'normal', cursor: 'pointer', transition: 'all 0.2s', whiteSpace: 'nowrap' }}>Câu chuyện & Hoạt động</div>
                 <div onClick={() => setActiveTab("supporters")} style={{ padding: '15px 20px', borderBottom: activeTab === "supporters" ? '3px solid #f39c12' : '3px solid transparent', color: activeTab === "supporters" ? '#f39c12' : '#7f8c8d', fontWeight: activeTab === "supporters" ? 'bold' : 'normal', cursor: 'pointer', transition: 'all 0.2s', whiteSpace: 'nowrap' }}>Danh sách ủng hộ</div>
-                {/* TAB SAO KÊ */}
                 <div onClick={() => setActiveTab("expenses")} style={{ padding: '15px 20px', borderBottom: activeTab === "expenses" ? '3px solid #f39c12' : '3px solid transparent', color: activeTab === "expenses" ? '#f39c12' : '#7f8c8d', fontWeight: activeTab === "expenses" ? 'bold' : 'normal', cursor: 'pointer', transition: 'all 0.2s', whiteSpace: 'nowrap' }}>📊 Sao kê minh bạch</div>
               </div>
               <div style={{ padding: '25px', color: '#4a4a4a', lineHeight: '1.8', minHeight: '300px' }}>
@@ -206,7 +224,6 @@ const Home = ({ account, factoryContract, signer }) => {
                 
                 {activeTab === "supporters" && <div><h3 style={{ fontSize: '1.2rem', color: '#1a1a1a', marginBottom: '20px', marginTop: 0 }}>Danh sách người ủng hộ chiến dịch</h3><Memos state={campaignState} /></div>}
                 
-                {/* NỘI DUNG TAB SAO KÊ */}
                 {activeTab === "expenses" && (
                   <div>
                     <h3 style={{ fontSize: '1.2rem', color: '#1a1a1a', marginBottom: '20px', marginTop: 0 }}>Báo cáo chi tiêu dự án</h3>
@@ -282,33 +299,80 @@ const Home = ({ account, factoryContract, signer }) => {
                 {isSuccess ? (
                   <div style={{ textAlign: 'center' }}>
                     <p style={{ color: '#27ae60', fontWeight: 'bold', margin: '0 0 10px 0' }}>🎉 Đã đạt mục tiêu!</p>
-                    {isEnded ? (isOwner ? <button onClick={handleWithdraw} style={{ width: '100%', padding: '15px', background: '#27ae60', color: '#fff', border: 'none', borderRadius: '8px', fontWeight: 'bold', cursor: 'pointer', fontSize: '1rem' }}>💰 Giải Ngân Về Quỹ</button> : <div style={{ padding: '12px', background: '#f0fdf4', color: '#166534', borderRadius: '8px', fontSize: '0.9rem' }}>Ban quản trị đang xử lý giải ngân.</div>) : <div style={{ padding: '12px', background: '#fffbeb', color: '#b45309', borderRadius: '8px', fontSize: '0.9rem' }}>Chờ hết hạn để giải ngân.</div>}
+                    {campaignData.isWithdrawn ? (
+                      <div style={{ padding: '15px', background: '#e8f8f5', color: '#16a085', borderRadius: '8px', fontSize: '1rem', fontWeight: 'bold', border: '1px solid #a3e4d7' }}>✅ Đã giải ngân về Quỹ</div>
+                    ) : isEnded ? (
+                      isOwner ? ( <button onClick={handleWithdraw} style={{ width: '100%', padding: '15px', background: '#27ae60', color: '#fff', border: 'none', borderRadius: '8px', fontWeight: 'bold', cursor: 'pointer', fontSize: '1rem' }}>💰 Giải Ngân Về Quỹ</button> ) : ( <div style={{ padding: '12px', background: '#f0fdf4', color: '#166534', borderRadius: '8px', fontSize: '0.9rem' }}>Ban quản trị đang xử lý giải ngân.</div> )
+                    ) : ( <div style={{ padding: '12px', background: '#fffbeb', color: '#b45309', borderRadius: '8px', fontSize: '0.9rem' }}>Chờ hết hạn để giải ngân.</div> )}
                   </div>
                 ) : isEnded && !isSuccess ? (
                   <div style={{ textAlign: 'center' }}>
                     <p style={{ color: '#e74c3c', fontWeight: 'bold', margin: '0 0 10px 0' }}>Thất bại (Chưa đủ vốn)</p>
-                    {hasContributed ? <button onClick={handleRefund} style={{ width: '100%', padding: '15px', background: '#e74c3c', color: '#fff', border: 'none', borderRadius: '8px', fontWeight: 'bold', cursor: 'pointer', fontSize: '1rem' }}>🔄 Rút Lại Tiền Ủng Hộ</button> : <div style={{ padding: '12px', background: '#fef2f2', color: '#991b1b', borderRadius: '8px', fontSize: '0.9rem' }}>Dự án đã đóng góp.</div>}
+                    {hasContributed ? ( <button onClick={handleRefund} style={{ width: '100%', padding: '15px', background: '#e74c3c', color: '#fff', border: 'none', borderRadius: '8px', fontWeight: 'bold', cursor: 'pointer', fontSize: '1rem' }}>🔄 Rút Lại Tiền Ủng Hộ</button> ) : ( <div style={{ padding: '12px', background: '#fef2f2', color: '#991b1b', borderRadius: '8px', fontSize: '0.9rem' }}>Dự án đã đóng góp.</div> )}
                   </div>
                 ) : (
-                  account === "None" || !account ? <button onClick={() => alert("Vui lòng đăng nhập ví ở góc trên!")} style={{ width: '100%', padding: '15px', background: '#f0f0f0', color: '#a0a0a0', border: 'none', borderRadius: '8px', fontWeight: 'bold', cursor: 'not-allowed', fontSize: '1rem' }}>🔒 Đăng nhập để ủng hộ</button> : <Buy state={campaignState} />
+                  account === "None" || !account ? ( <button onClick={() => alert("Vui lòng đăng nhập ví ở góc trên!")} style={{ width: '100%', padding: '15px', background: '#f0f0f0', color: '#a0a0a0', border: 'none', borderRadius: '8px', fontWeight: 'bold', cursor: 'not-allowed', fontSize: '1rem' }}>🔒 Đăng nhập để ủng hộ</button> ) : ( <Buy state={campaignState} /> )
                 )}
               </div>
-              
-              {/* NÚT KIỂM TRA BLOCKCHAIN CHUẨN CRONOS EXPLORER */}
+
               <div style={{ marginTop: '20px', textAlign: 'center', borderTop: '1px solid #eee', paddingTop: '15px' }}>
-                <a 
-                  href={`https://explorer.cronos.org/testnet/address/${campaignData.address}`} 
-                  target="_blank" 
-                  rel="noreferrer" 
-                  style={{ color: '#2980b9', fontSize: '0.9rem', textDecoration: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}
-                >
+                <a href={`https://explorer.cronos.org/testnet/address/${campaignData.address}`} target="_blank" rel="noreferrer" style={{ color: '#2980b9', fontSize: '0.9rem', textDecoration: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}>
                   🔍 Xác minh dòng tiền trên Blockchain
                 </a>
               </div>
-
             </div>
           </div>
         </div>
+
+        {/* === THÊM MỤC: CÁC CHIẾN DỊCH KHÁC TẠI ĐÂY === */}
+        <div style={{ marginTop: '60px', paddingTop: '40px', borderTop: '2px dashed #ecf0f1' }}>
+          <h3 style={{ fontSize: '1.6rem', color: '#2c3e50', marginBottom: '30px', fontWeight: 'bold' }}>
+             🌍 Các chiến dịch khác có thể bạn quan tâm
+          </h3>
+          
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '25px' }}>
+            {campaignList
+              .filter(camp => camp.address !== selectedCampaign) // Lọc bỏ dự án đang xem hiện tại
+              .slice(0, 3) // Chỉ lấy đúng 3 dự án để hiển thị cho gọn
+              .map(camp => (
+                <div 
+                  key={camp.address}
+                  onClick={() => {
+                    openCampaignDetails(camp); // Mở dự án mới
+                    window.scrollTo({ top: 0, behavior: 'smooth' }); // Tự động cuộn mượt lên đầu trang
+                  }} 
+                  style={{ background: '#fff', borderRadius: '15px', overflow: 'hidden', boxShadow: '0 4px 15px rgba(0,0,0,0.05)', cursor: 'pointer', transition: 'transform 0.2s ease', border: '1px solid #f1f2f6', display: 'flex', flexDirection: 'column' }}
+                  onMouseOver={(e) => e.currentTarget.style.transform = 'translateY(-6px)'}
+                  onMouseOut={(e) => e.currentTarget.style.transform = 'translateY(0)'}
+                >
+                  <div style={{ position: 'relative', height: '200px', width: '100%' }}>
+                    <img src={camp.image} alt={camp.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, background: 'linear-gradient(to top, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.4) 50%, transparent 100%)', padding: '15px', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' }}>
+                      <span style={{ color: '#fff', fontWeight: 'bold', fontSize: '1.2rem', textShadow: '1px 1px 3px rgba(0,0,0,0.5)' }}>
+                        {camp.raised} TCRO
+                      </span>
+                    </div>
+                  </div>
+
+                  <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', flexGrow: 1, justifyContent: 'space-between' }}>
+                    <h4 style={{ margin: '0 0 15px 0', fontSize: '1.05rem', color: '#1a1a1a', lineHeight: '1.4' }}>{camp.title}</h4>
+                    
+                    <div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '5px', fontSize: '0.85rem', color: '#7f8c8d', fontWeight: 'bold' }}>
+                        <span>Tiến độ</span>
+                        <span style={{ color: '#f39c12' }}>{camp.progress.toFixed(0)}%</span>
+                      </div>
+                      <div style={{ width: '100%', height: '6px', background: '#f0f0f0', borderRadius: '3px', overflow: 'hidden' }}>
+                        <div style={{ width: `${camp.progress}%`, height: '100%', background: '#f39c12', borderRadius: '3px' }}></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+            ))}
+          </div>
+        </div>
+        {/* === KẾT THÚC MỤC CHIẾN DỊCH KHÁC === */}
+
       </main>
     );
   }
@@ -396,6 +460,96 @@ const Home = ({ account, factoryContract, signer }) => {
           )}
         </div>
       </div>
+
+      {/* === THỐNG KÊ ĐỒNG HÀNH CÙNG CỘNG ĐỒNG === */}
+      <div style={{ padding: '80px 20px', background: '#ffffff', borderTop: '1px solid #f1f2f6', marginTop: '60px', width: '100%' }}>
+        <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
+          
+          <div style={{ textAlign: 'center', marginBottom: '60px' }}>
+            <h2 style={{ fontSize: '2.2rem', color: '#2c3e50', fontWeight: 'bold', lineHeight: '1.4' }}>
+              Đồng hành cùng cộng đồng <br/> thiện nguyện minh bạch từ năm 2024
+            </h2>
+          </div>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '50px', justifyContent: 'center' }}>
+            
+            {/* CỘT TRÁI: HÌNH ẢNH MẠNG LƯỚI */}
+            <div style={{ flex: '1 1 400px', display: 'flex', justifyContent: 'center' }}>
+              {/* Lưu ý: Sếp có thể cắt riêng cái hình tròn bên trái từ ảnh mẫu của sếp, lưu lại rồi thay link vào chỗ src này cho đẹp 100% nhé */}
+              <img 
+                src="https://cdn-icons-png.flaticon.com/512/3389/3389081.png" 
+                alt="Network" 
+                style={{ width: '100%', maxWidth: '350px', objectFit: 'contain', opacity: 0.9 }} 
+              />
+            </div>
+
+            {/* CỘT PHẢI: CÁC CHỈ SỐ THỐNG KÊ */}
+            <div style={{ flex: '1 1 500px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '40px 20px' }}>
+              
+              {/* Item 1 */}
+              <div>
+                <p style={{ margin: '0 0 10px 0', color: '#7f8c8d', fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ width: '12px', height: '12px', borderRadius: '50%', background: '#8e44ad', display: 'inline-block' }}></span>
+                  Tổ chức
+                </p>
+                <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: '#2c3e50' }}>3</p>
+              </div>
+
+              {/* Item 2 */}
+              <div>
+                <p style={{ margin: '0 0 10px 0', color: '#7f8c8d', fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ width: '12px', height: '12px', borderRadius: '50%', background: '#1abc9c', display: 'inline-block' }}></span>
+                  Cá nhân
+                </p>
+                <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: '#2c3e50' }}>1.613</p>
+              </div>
+
+              {/* Item 3 (LẤY DỮ LIỆU THỰC TẾ: TỔNG SỐ CHIẾN DỊCH) */}
+              <div>
+                <p style={{ margin: '0 0 10px 0', color: '#7f8c8d', fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ width: '12px', height: '12px', borderRadius: '50%', background: '#e74c3c', display: 'inline-block' }}></span>
+                  Chiến dịch (Thực tế)
+                </p>
+                <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: '#2c3e50' }}>
+                  {campaignList.length}
+                </p>
+              </div>
+
+              {/* Item 4 */}
+              <div>
+                <p style={{ margin: '0 0 10px 0', color: '#7f8c8d', fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ width: '12px', height: '12px', borderRadius: '50%', background: '#27ae60', display: 'inline-block' }}></span>
+                  Thành viên
+                </p>
+                <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: '#2c3e50' }}>2.272</p>
+              </div>
+
+              {/* Item 5 */}
+              <div>
+                <p style={{ margin: '0 0 10px 0', color: '#7f8c8d', fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ width: '12px', height: '12px', borderRadius: '50%', background: '#f39c12', display: 'inline-block' }}></span>
+                  Lượt ủng hộ
+                </p>
+                <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: '#2c3e50' }}>6.421</p>
+              </div>
+
+              {/* Item 6 (LẤY DỮ LIỆU THỰC TẾ TỪ BLOCKCHAIN: CỘNG DỒN TỔNG TCRO) */}
+              <div>
+                <p style={{ margin: '0 0 10px 0', color: '#7f8c8d', fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ width: '12px', height: '12px', borderRadius: '50%', background: '#3498db', display: 'inline-block' }}></span>
+                  Tổng TCRO đã nhận
+                </p>
+                <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: '#2c3e50' }}>
+                  {campaignList.reduce((sum, camp) => sum + Number(camp.raised), 0).toFixed(4)}
+                </p>
+              </div>
+
+            </div>
+          </div>
+        </div>
+      </div>
+      {/* === KẾT THÚC THỐNG KÊ === */}
+
     </main>
   );
 };

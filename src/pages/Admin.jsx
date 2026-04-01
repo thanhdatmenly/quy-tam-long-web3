@@ -2,7 +2,6 @@ import { useState, useEffect } from "react";
 import { ethers } from "ethers";
 import campaignAbi from "../contract/Campaign.json";
 import { db } from "../firebase";
-// THÊM updateDoc và arrayUnion ĐỂ THÊM MẢNG SAO KÊ
 import { doc, setDoc, updateDoc, arrayUnion } from "firebase/firestore"; 
 
 const CATEGORIES = [
@@ -24,9 +23,13 @@ const Admin = ({ account, factoryContract }) => {
   const [isLoading, setIsLoading] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState("khac"); 
 
-  // BIẾN QUẢN LÝ POPUP SAO KÊ
   const [expenseForm, setExpenseForm] = useState({ isOpen: false, address: "", title: "" });
   const [expenseInput, setExpenseInput] = useState({ name: "", amount: "", image: "" });
+
+  // === BIẾN QUẢN LÝ PHÂN TRANG ===
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 10; // Mỗi trang hiển thị 10 dự án (sếp có thể đổi số này)
+  // ===============================
 
   const createNewCampaign = async (event) => {
     event.preventDefault();
@@ -66,7 +69,7 @@ const Admin = ({ account, factoryContract }) => {
         category: selectedCategory,
         imageUrl: imageInput || "https://images.unsplash.com/photo-1488521787991-ed7bbaae773c?ixlib=rb-4.0.3", 
         story: storyInput,
-        expenses: [], // KHỞI TẠO MẢNG SAO KÊ TRỐNG
+        expenses: [], 
         createdAt: new Date().toISOString()
       });
 
@@ -95,7 +98,6 @@ const Admin = ({ account, factoryContract }) => {
     }
   };
 
-  // HÀM NỘP BÁO CÁO SAO KÊ LÊN FIREBASE
   const submitExpense = async (e) => {
     e.preventDefault();
     if(!expenseInput.name || !expenseInput.amount || !expenseInput.image) return alert("Điền đủ thông tin sếp ơi!");
@@ -104,7 +106,6 @@ const Admin = ({ account, factoryContract }) => {
       alert("⏳ Đang tải sao kê lên hệ thống minh bạch...");
       const campaignRef = doc(db, "campaigns", expenseForm.address);
       
-      // Dùng arrayUnion để nhét thêm báo cáo vào mảng có sẵn
       await updateDoc(campaignRef, {
         expenses: arrayUnion({
           name: expenseInput.name,
@@ -135,7 +136,7 @@ const Admin = ({ account, factoryContract }) => {
             addresses.map(async (address) => {
               const contract = new ethers.Contract(address, campaignAbi.abi, factoryContract.runner);
               
-              const [title, targetWei, raisedWei, deadlineWei, currentBalanceWei] = await Promise.all([
+              const [title, targetWei, raisedWei, deadlineWei, balanceWei] = await Promise.all([
                 contract.title(), contract.getFunction("target")(), contract.raisedAmount(),
                 contract.deadline(), provider.getBalance(address) 
               ]);
@@ -146,7 +147,9 @@ const Admin = ({ account, factoryContract }) => {
               const isEnded = Math.floor(Date.now() / 1000) >= Number(deadlineWei);
               const isSuccess = Number(raisedTCRO) >= Number(targetTCRO);
               
-              const isWithdrawn = isSuccess && currentBalanceWei === 0n && raisedWei > 0n;
+              // Chống lỗi BigInt 0n
+              const balanceInTCRO = Number(ethers.formatEther(balanceWei));
+              const isWithdrawn = balanceInTCRO < 0.00001 && Number(raisedTCRO) > 0;
 
               let status = "🟢 Đang gọi vốn";
               if (isWithdrawn) status = "✅ Đã giải ngân"; 
@@ -165,6 +168,15 @@ const Admin = ({ account, factoryContract }) => {
     };
     fetchAdminCampaigns();
   }, [factoryContract, account]);
+
+  // === THUẬT TOÁN CẮT MẢNG CHO PHÂN TRANG BẢNG ===
+  const totalPages = Math.ceil(campaignList.length / itemsPerPage);
+  const indexOfLastItem = currentPage * itemsPerPage;
+  const indexOfFirstItem = indexOfLastItem - itemsPerPage;
+  const currentCampaigns = campaignList.slice(indexOfFirstItem, indexOfLastItem);
+
+  const paginate = (pageNumber) => setCurrentPage(pageNumber);
+  // ===============================================
 
   if (!account || account === "None") return <main className="project-container" style={{ textAlign: 'center', marginTop: '50px' }}><div className="glass-panel" style={{ border: '2px solid #f39c12' }}><h2 style={{ color: '#f39c12' }}>🔒 Yêu Cầu Đăng Nhập</h2></div></main>;
   if (account.toLowerCase() !== ADMIN_WALLET) return <main className="project-container" style={{ textAlign: 'center', marginTop: '50px' }}><div className="glass-panel" style={{ border: '2px solid #e74c3c' }}><h2 style={{ color: '#e74c3c' }}>⛔ KHU VỰC CẤM</h2></div></main>;
@@ -224,51 +236,100 @@ const Admin = ({ account, factoryContract }) => {
         </form>
       </div>
 
+      {/* BẢNG QUẢN LÝ DỰ ÁN */}
       <div className="glass-panel" style={{ background: '#ffffff', padding: '40px', borderRadius: '20px', boxShadow: '0 10px 30px rgba(0,0,0,0.05)' }}>
         <h2 style={{ color: '#2c3e50', marginBottom: '20px', fontSize: '1.8rem' }}>📊 Quản Lý Dự Án Đã Tạo</h2>
         {isLoading ? <p style={{ color: '#7f8c8d' }}>⏳ Đang tải dữ liệu từ Blockchain...</p> : (
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', color: '#2c3e50' }}>
-              <thead>
-                <tr style={{ borderBottom: '2px solid #ecf0f1', background: '#f8f9fa' }}>
-                  <th style={{ padding: '15px' }}>Tên Dự Án</th>
-                  <th style={{ padding: '15px' }}>Đã Gom</th>
-                  <th style={{ padding: '15px' }}>Mục Tiêu</th>
-                  <th style={{ padding: '15px' }}>Tiến Độ</th>
-                  <th style={{ padding: '15px' }}>Trạng Thái</th>
-                  <th style={{ padding: '15px', textAlign: 'center' }}>Hành Động</th>
-                </tr>
-              </thead>
-              <tbody>
-                {campaignList.map((camp) => (
-                  <tr key={camp.address} style={{ borderBottom: '1px solid #ecf0f1' }}>
-                    <td style={{ padding: '15px', fontWeight: 'bold' }}>{camp.title}</td>
-                    <td style={{ padding: '15px', color: '#27ae60', fontWeight: 'bold' }}>{camp.raised} TCRO</td>
-                    <td style={{ padding: '15px' }}>{camp.target} TCRO</td>
-                    <td style={{ padding: '15px' }}>
-                      <div className="progress-bar" style={{ height: '8px', width: '100px', margin: 0, background: '#ecf0f1', borderRadius: '4px' }}>
-                        <div className="progress-fill" style={{ width: `${camp.progress}%`, height: '100%', background: '#2ecc71', borderRadius: '4px' }}></div>
-                      </div>
-                    </td>
-                    <td style={{ padding: '15px' }}>{camp.status}</td>
-                    <td style={{ padding: '15px', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '5px', alignItems: 'center' }}>
-                      {camp.isWithdrawn ? (
-                        <>
-                          <span style={{ color: '#16a085', fontWeight: 'bold', background: '#e8f8f5', padding: '8px 15px', borderRadius: '20px', fontSize: '0.9rem', whiteSpace: 'nowrap' }}>✅ Đã rút</span>
-                          <button onClick={() => setExpenseForm({isOpen: true, address: camp.address, title: camp.title})} style={{ background: '#3498db', color: '#fff', border: 'none', padding: '5px 10px', borderRadius: '5px', cursor: 'pointer', fontSize: '0.85rem' }}>📝 Báo cáo</button>
-                        </>
-                      ) : camp.isSuccess && camp.isEnded ? (
-                        <button onClick={() => handleWithdraw(camp.address)} style={{ background: '#27ae60', color: 'white', padding: '8px 15px', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', whiteSpace: 'nowrap' }}>💰 Giải Ngân</button>
-                      ) : camp.isSuccess && !camp.isEnded ? (
-                        <span style={{ fontSize: '0.85rem', color: '#f39c12', fontWeight: 'bold', whiteSpace: 'nowrap' }}>⏳ Chờ hết hạn</span>
-                      ) : (
-                        <span style={{ color: '#bdc3c7' }}>-</span>
-                      )}
-                    </td>
+          <div>
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', color: '#2c3e50' }}>
+                <thead>
+                  <tr style={{ borderBottom: '2px solid #ecf0f1', background: '#f8f9fa' }}>
+                    <th style={{ padding: '15px' }}>Tên Dự Án</th>
+                    <th style={{ padding: '15px' }}>Đã Gom</th>
+                    <th style={{ padding: '15px' }}>Mục Tiêu</th>
+                    <th style={{ padding: '15px' }}>Tiến Độ</th>
+                    <th style={{ padding: '15px' }}>Trạng Thái</th>
+                    <th style={{ padding: '15px', textAlign: 'center' }}>Hành Động</th>
                   </tr>
+                </thead>
+                <tbody>
+                  {/* Thay vì render toàn bộ, bây giờ chỉ render danh sách đã cắt (currentCampaigns) */}
+                  {currentCampaigns.map((camp) => (
+                    <tr key={camp.address} style={{ borderBottom: '1px solid #ecf0f1' }}>
+                      <td style={{ padding: '15px', fontWeight: 'bold' }}>{camp.title}</td>
+                      <td style={{ padding: '15px', color: '#27ae60', fontWeight: 'bold' }}>{camp.raised} TCRO</td>
+                      <td style={{ padding: '15px' }}>{camp.target} TCRO</td>
+                      <td style={{ padding: '15px' }}>
+                        <div className="progress-bar" style={{ height: '8px', width: '100px', margin: 0, background: '#ecf0f1', borderRadius: '4px' }}>
+                          <div className="progress-fill" style={{ width: `${camp.progress}%`, height: '100%', background: '#2ecc71', borderRadius: '4px' }}></div>
+                        </div>
+                      </td>
+                      <td style={{ padding: '15px' }}>{camp.status}</td>
+                      <td style={{ padding: '15px', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '5px', alignItems: 'center' }}>
+                        {camp.isWithdrawn ? (
+                          <>
+                            <span style={{ color: '#16a085', fontWeight: 'bold', background: '#e8f8f5', padding: '8px 15px', borderRadius: '20px', fontSize: '0.9rem', whiteSpace: 'nowrap' }}>✅ Đã rút</span>
+                            <button onClick={() => setExpenseForm({isOpen: true, address: camp.address, title: camp.title})} style={{ background: '#3498db', color: '#fff', border: 'none', padding: '5px 10px', borderRadius: '5px', cursor: 'pointer', fontSize: '0.85rem' }}>📝 Báo cáo</button>
+                          </>
+                        ) : camp.isSuccess && camp.isEnded ? (
+                          <button onClick={() => handleWithdraw(camp.address)} style={{ background: '#27ae60', color: 'white', padding: '8px 15px', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', whiteSpace: 'nowrap' }}>💰 Giải Ngân</button>
+                        ) : camp.isSuccess && !camp.isEnded ? (
+                          <span style={{ fontSize: '0.85rem', color: '#f39c12', fontWeight: 'bold', whiteSpace: 'nowrap' }}>⏳ Chờ hết hạn</span>
+                        ) : (
+                          <span style={{ color: '#bdc3c7' }}>-</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* === GIAO DIỆN THANH PHÂN TRANG CHO BẢNG ADMIN === */}
+            {totalPages > 1 && (
+              <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '8px', marginTop: '30px', flexWrap: 'wrap' }}>
+                
+                <div style={{ padding: '8px 15px', border: '1px solid #ddd', borderRadius: '5px', background: '#f9f9f9', color: '#555', fontSize: '0.9rem', marginRight: '10px' }}>
+                  {indexOfFirstItem + 1}/{Math.min(indexOfLastItem, campaignList.length)} trên {campaignList.length}
+                </div>
+
+                <button 
+                  onClick={() => paginate(currentPage - 1)} 
+                  disabled={currentPage === 1}
+                  style={{ padding: '8px 15px', border: '1px solid #ddd', borderRadius: '5px', background: '#fff', color: currentPage === 1 ? '#ccc' : '#2980b9', cursor: currentPage === 1 ? 'not-allowed' : 'pointer', fontWeight: 'bold' }}
+                >
+                  &lt; Trước
+                </button>
+
+                {Array.from({ length: totalPages }, (_, i) => i + 1).map(number => (
+                  <button
+                    key={number}
+                    onClick={() => paginate(number)}
+                    style={{
+                      padding: '8px 15px', border: '1px solid',
+                      borderColor: currentPage === number ? '#2980b9' : '#ddd',
+                      borderRadius: '5px', background: '#fff',
+                      color: currentPage === number ? '#2980b9' : '#555',
+                      fontWeight: currentPage === number ? 'bold' : 'normal',
+                      cursor: 'pointer', transition: 'all 0.2s'
+                    }}
+                  >
+                    {number}
+                  </button>
                 ))}
-              </tbody>
-            </table>
+
+                <button 
+                  onClick={() => paginate(currentPage + 1)} 
+                  disabled={currentPage === totalPages}
+                  style={{ padding: '8px 15px', border: '1px solid #ddd', borderRadius: '5px', background: '#fff', color: currentPage === totalPages ? '#ccc' : '#2980b9', cursor: currentPage === totalPages ? 'not-allowed' : 'pointer', fontWeight: 'bold' }}
+                >
+                  Sau &gt;
+                </button>
+              </div>
+            )}
+            {/* ================================================== */}
+
           </div>
         )}
       </div>
