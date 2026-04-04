@@ -11,39 +11,47 @@ import myLogo from "./assets/logo.jpg";
 
 function App() {
   const [account, setAccount] = useState("None");
+  // Lưu ví khách (VD: 0x123...), chưa đăng nhập là "None"
   const [signer, setSigner] = useState(null);
+  // Lưu cây bút ký tên giao dịch
   const [factoryContract, setFactoryContract] = useState(null);
+  // Lưu bản kết nối với Blockchain
 
   const ADMIN_WALLET = "0xeF272516dCFA500fbe3Dd086e895aB8A6F6A51bE".toLowerCase();
-  // const factoryAddress = "0xFe86a8B93a868B9a236Be36AE22504EA353B740B"; 
+  // Ví Ban Quản Trị
+  
   const factoryAddress = "0x55D7f469e7983f053bA3f113A2bC8D6A6FFFB56a"; 
-useEffect(() => {
-    const checkConnection = async () => {
+  // Tọa độ Smart Contract mẹ trên Cronos
+  useEffect(() => {
+const checkConnection = async () => {
       try {
-        // LINK BLOCKCHAIN THẬT CỦA CRONOS (Dùng cái này điện thoại mới thấy)
         const cronosRpcUrl = "https://evm-t3.cronos.org"; 
         const cronosProvider = new ethers.JsonRpcProvider(cronosRpcUrl);
+        
+        let isVIP = false; // Tạo một biến cờ hiệu, mặc định ai vào cũng là Khách vãng lai
 
         if (window.ethereum) {
           const provider = new ethers.BrowserProvider(window.ethereum);
           const accounts = await window.ethereum.request({ method: "eth_accounts" });
           
           if (accounts.length > 0) {
+            // NHÁNH 1: Phát hiện ra khách VIP (Đã kết nối ví)
             const signerWallet = await provider.getSigner();
             const writeFactory = new ethers.Contract(factoryAddress, factoryAbi.abi, signerWallet);
             setAccount(accounts[0]);
             setSigner(signerWallet);
             setFactoryContract(writeFactory);
-          } else {
-            // Nếu chưa đăng nhập: Dùng link Cronos để hiện dự án cho khách
-            const readOnlyFactory = new ethers.Contract(factoryAddress, factoryAbi.abi, cronosProvider);
-            setFactoryContract(readOnlyFactory);
+            
+            isVIP = true; // Bật cờ hiệu xác nhận đây là VIP
           }
-        } else {
-          // TRÊN ĐIỆN THOẠI: Chạy vào đây vì không có MetaMask
-          const readOnlyFactory = new ethers.Contract(factoryAddress, factoryAbi.abi, cronosProvider);
-          setFactoryContract(readOnlyFactory);
         }
+
+        // NHÁNH 2 + 3 (GỘP LẠI CHUNG): Dành cho toàn bộ những người KHÔNG PHẢI VIP
+        if (!isVIP) {
+           const readOnlyFactory = new ethers.Contract(factoryAddress, factoryAbi.abi, cronosProvider);
+           setFactoryContract(readOnlyFactory);
+        }
+
       } catch (error) {
         console.log("Lỗi kết nối dữ liệu Cronos:", error);
       }

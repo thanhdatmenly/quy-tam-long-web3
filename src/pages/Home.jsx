@@ -67,7 +67,7 @@ const Home = ({ account, factoryContract, signer }) => {
           if (container.scrollLeft >= maxScroll - 20) nextTarget = 0; 
           smoothScrollTo(container, nextTarget, 2000);
         }
-      }, 4000); 
+      }, 3000); 
     }
     return () => clearInterval(interval);
   }, [isHovered, filteredCampaigns.length]);
@@ -76,58 +76,89 @@ const Home = ({ account, factoryContract, signer }) => {
     if (scrollRef.current) setCurrentPage(Math.round(scrollRef.current.scrollLeft / scrollRef.current.clientWidth));
   };
 
+  // 🚀🚀 THUẬT TOÁN "TẢI THÁC NƯỚC" CHỐNG RATE LIMIT 🚀🚀
   useEffect(() => {
     const fetchAllCampaigns = async () => {
-      if (factoryContract) { 
-        setIsLoadingList(true);
-        try {
-          const addresses = await factoryContract.getDeployedCampaigns();
-          const provider = factoryContract.runner?.provider || factoryContract.provider;
+      if (!factoryContract || !factoryContract.runner) return;
+      setIsLoadingList(true);
+      setCampaignList([]); 
 
-          const detailedCampaigns = await Promise.all(
-            addresses.map(async (address) => {
-              try {
-                const contract = new ethers.Contract(address, campaignAbi.abi, provider);
-                const code = await provider.getCode(address);
-                if (code === "0x" || code === "0x0") return null;
+      try {
+        const runnerToUse = factoryContract.runner;
+        const addresses = await factoryContract.getDeployedCampaigns();
+        const reversedAddresses = [...addresses].reverse();
 
-                const title = await contract.title().catch(() => "Dự án không tên");
-                const targetWei = await contract.getFunction("target")().catch(() => 0n);
-                const raisedWei = await contract.raisedAmount().catch(() => 0n);
-                const deadlineWei = await contract.deadline().catch(() => 0);
+        let currentList = [];
 
-                const targetTCRO = ethers.formatEther(targetWei);
-                const raisedTCRO = ethers.formatEther(raisedWei);
-                
-                let imageUrl = "https://images.unsplash.com/photo-1488521787991-ed7bbaae773c?ixlib=rb-4.0.3";
-                let storyText = "Đang tải chi tiết...";
-                let expenses = []; 
+        // Chạy vòng lặp từng cái một để né bộ lọc chống Spam của Cronos
+        for (let i = 0; i < reversedAddresses.length; i++) {
+          const address = reversedAddresses[i];
+          try {
+            const contract = new ethers.Contract(address, campaignAbi.abi, runnerToUse);
 
-                try {
-                  const docSnap = await getDoc(doc(db, "campaigns", address));
-                  if (docSnap.exists()) {
-                    const dbData = docSnap.data();
-                    imageUrl = dbData.imageUrl || imageUrl;
-                    storyText = dbData.story || storyText;
-                    if(dbData.expenses) expenses = dbData.expenses; 
-                  }
-                } catch (fErr) { console.warn("Firebase bị chặn"); }
+            // 1. KÉO FIREBASE TRƯỚC (Nhanh & không bị chặn)
+            let dbTitle = "Đang kết nối dữ liệu...";
+            let imageUrl = "https://images.unsplash.com/photo-1488521787991-ed7bbaae773c?ixlib=rb-4.0.3";
+            let storyText = "Đang tải chi tiết...";
+            let expenses = []; 
 
-                return { 
-                  address, title, target: targetTCRO, raised: raisedTCRO, 
-                  progress: Number(targetTCRO) > 0 ? (Number(raisedTCRO) / Number(targetTCRO)) * 100 : 0, 
-                  image: imageUrl, story: storyText, expenses: expenses, deadline: Number(deadlineWei) 
-                };
-              } catch (err) { return null; }
-            })
-          );
-          setCampaignList(detailedCampaigns.filter(c => c !== null).reverse()); 
-        } catch (error) { console.error("Lỗi lấy dữ liệu:", error); }
-        setIsLoadingList(false);
+            try {
+              const docSnap = await getDoc(doc(db, "campaigns", address));
+              if (docSnap.exists()) {
+                const dbData = docSnap.data();
+                dbTitle = dbData.title || dbTitle; // Cất tên này làm lốp dự phòng
+                imageUrl = dbData.imageUrl || imageUrl;
+                storyText = dbData.story || storyText;
+                if(dbData.expenses) expenses = dbData.expenses; 
+              }
+            } catch (fErr) {}
+
+            // 2. KÉO BLOCKCHAIN TỪ TỪ (Mục tiêu, Số tiền)
+            const targetWei = await contract.getFunction("target")().catch(() => 0n);
+            const raisedWei = await contract.raisedAmount().catch(() => 0n);
+            const deadlineWei = await contract.deadline().catch(() => 0n);
+
+            // Bỏ qua nếu hợp đồng rỗng
+            if (Number(deadlineWei) === 0 && Number(targetWei) === 0) continue;
+
+            // Nếu kéo tên từ Blockchain bị lỗi Spam, ta đắp tên Firebase vào ngay!
+            const titleWei = await contract.title().catch(() => dbTitle);
+
+            const targetTCRO = ethers.formatEther(targetWei);
+            const raisedTCRO = ethers.formatEther(raisedWei);
+            
+            const newCamp = { 
+              address, 
+              title: titleWei !== "Đang kết nối dữ liệu..." ? titleWei : dbTitle, 
+              target: targetTCRO, 
+              raised: raisedTCRO, 
+              progress: Number(targetTCRO) > 0 ? (Number(raisedTCRO) / Number(targetTCRO)) * 100 : 0, 
+              image: imageUrl, 
+              story: storyText, 
+              expenses: expenses, 
+              deadline: Number(deadlineWei) 
+            };
+
+            // BUNG LÊN MÀN HÌNH NGAY LẬP TỨC (Hiệu ứng thác nước)
+            currentList = [...currentList, newCamp];
+            setCampaignList(currentList); 
+
+            // CÚ LỪA SERVER: Chờ 200ms trước khi hỏi tiếp để server Cronos không biết mình là Bot
+            await new Promise(r => setTimeout(r, 200));
+
+          } catch (err) { 
+            console.log("Bỏ qua dự án lỗi:", address);
+          }
+        }
+      } catch (error) { 
+        console.error("Lỗi lấy dữ liệu tổng:", error); 
       }
+      setIsLoadingList(false); // Chạy xong hết toàn bộ mới tắt chữ Loading
     };
+
     fetchAllCampaigns();
   }, [factoryContract]);
+  // ==============================================================
 
   const openCampaignDetails = async (campaign) => {
     try {
@@ -141,10 +172,10 @@ const Home = ({ account, factoryContract, signer }) => {
         isWithdrawn: false 
       });
       
-      const runner = signer || factoryContract.runner?.provider || factoryContract.provider;
-      const checkProvider = factoryContract.runner?.provider || factoryContract.provider; 
+      const runnerToUse = factoryContract.runner;
+      const checkProvider = runnerToUse.provider || runnerToUse; 
       
-      const contract = new ethers.Contract(campaign.address, campaignAbi.abi, runner);
+      const contract = new ethers.Contract(campaign.address, campaignAbi.abi, runnerToUse);
       setCampaignState({ contract });
       
       const currentAddress = (account && account !== "None") ? account : "0x0000000000000000000000000000000000000000";
@@ -332,14 +363,14 @@ const Home = ({ account, factoryContract, signer }) => {
           
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '25px' }}>
             {campaignList
-              .filter(camp => camp.address !== selectedCampaign) // Lọc bỏ dự án đang xem hiện tại
-              .slice(0, 3) // Chỉ lấy đúng 3 dự án để hiển thị cho gọn
+              .filter(camp => camp.address !== selectedCampaign) 
+              .slice(0, 3) 
               .map(camp => (
                 <div 
                   key={camp.address}
                   onClick={() => {
-                    openCampaignDetails(camp); // Mở dự án mới
-                    window.scrollTo({ top: 0, behavior: 'smooth' }); // Tự động cuộn mượt lên đầu trang
+                    openCampaignDetails(camp); 
+                    window.scrollTo({ top: 0, behavior: 'smooth' }); 
                   }} 
                   style={{ background: '#fff', borderRadius: '15px', overflow: 'hidden', boxShadow: '0 4px 15px rgba(0,0,0,0.05)', cursor: 'pointer', transition: 'transform 0.2s ease', border: '1px solid #f1f2f6', display: 'flex', flexDirection: 'column' }}
                   onMouseOver={(e) => e.currentTarget.style.transform = 'translateY(-6px)'}
@@ -371,8 +402,6 @@ const Home = ({ account, factoryContract, signer }) => {
             ))}
           </div>
         </div>
-        {/* === KẾT THÚC MỤC CHIẾN DỊCH KHÁC === */}
-
       </main>
     );
   }
@@ -413,7 +442,7 @@ const Home = ({ account, factoryContract, signer }) => {
             <Link to="/category/all" style={{ textDecoration: 'none', color: '#7f8c8d', fontWeight: 'bold', fontSize: '0.95rem', transition: 'color 0.2s' }} onMouseOver={(e) => e.target.style.color = '#e67e22'} onMouseOut={(e) => e.target.style.color = '#7f8c8d'}>Xem tất cả ➔</Link>
           </div>
 
-          {isLoadingList ? (
+          {isLoadingList && campaignList.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '50px', color: 'var(--primary-green)' }}><h2>⏳ Đang tải dữ liệu...</h2></div>
           ) : filteredCampaigns.length === 0 ? (
             <p style={{color: 'var(--text-muted)', textAlign: 'center'}}>Không tìm thấy dự án nào.</p>
@@ -473,9 +502,7 @@ const Home = ({ account, factoryContract, signer }) => {
 
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '50px', justifyContent: 'center' }}>
             
-            {/* CỘT TRÁI: HÌNH ẢNH MẠNG LƯỚI */}
             <div style={{ flex: '1 1 400px', display: 'flex', justifyContent: 'center' }}>
-              {/* Lưu ý: Sếp có thể cắt riêng cái hình tròn bên trái từ ảnh mẫu của sếp, lưu lại rồi thay link vào chỗ src này cho đẹp 100% nhé */}
               <img 
                 src="https://cdn-icons-png.flaticon.com/512/3389/3389081.png" 
                 alt="Network" 
@@ -483,19 +510,16 @@ const Home = ({ account, factoryContract, signer }) => {
               />
             </div>
 
-            {/* CỘT PHẢI: CÁC CHỈ SỐ THỐNG KÊ */}
             <div style={{ flex: '1 1 500px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '40px 20px' }}>
               
-              {/* Item 1 */}
               <div>
                 <p style={{ margin: '0 0 10px 0', color: '#7f8c8d', fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <span style={{ width: '12px', height: '12px', borderRadius: '50%', background: '#8e44ad', display: 'inline-block' }}></span>
                   Tổ chức
                 </p>
-                <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: '#2c3e50' }}>3</p>
+                <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: '#2c3e50' }}>12</p>
               </div>
 
-              {/* Item 2 */}
               <div>
                 <p style={{ margin: '0 0 10px 0', color: '#7f8c8d', fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <span style={{ width: '12px', height: '12px', borderRadius: '50%', background: '#1abc9c', display: 'inline-block' }}></span>
@@ -504,7 +528,6 @@ const Home = ({ account, factoryContract, signer }) => {
                 <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: '#2c3e50' }}>1.613</p>
               </div>
 
-              {/* Item 3 (LẤY DỮ LIỆU THỰC TẾ: TỔNG SỐ CHIẾN DỊCH) */}
               <div>
                 <p style={{ margin: '0 0 10px 0', color: '#7f8c8d', fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <span style={{ width: '12px', height: '12px', borderRadius: '50%', background: '#e74c3c', display: 'inline-block' }}></span>
@@ -515,7 +538,6 @@ const Home = ({ account, factoryContract, signer }) => {
                 </p>
               </div>
 
-              {/* Item 4 */}
               <div>
                 <p style={{ margin: '0 0 10px 0', color: '#7f8c8d', fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <span style={{ width: '12px', height: '12px', borderRadius: '50%', background: '#27ae60', display: 'inline-block' }}></span>
@@ -524,7 +546,6 @@ const Home = ({ account, factoryContract, signer }) => {
                 <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: '#2c3e50' }}>2.272</p>
               </div>
 
-              {/* Item 5 */}
               <div>
                 <p style={{ margin: '0 0 10px 0', color: '#7f8c8d', fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <span style={{ width: '12px', height: '12px', borderRadius: '50%', background: '#f39c12', display: 'inline-block' }}></span>
@@ -533,7 +554,6 @@ const Home = ({ account, factoryContract, signer }) => {
                 <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: '#2c3e50' }}>6.421</p>
               </div>
 
-              {/* Item 6 (LẤY DỮ LIỆU THỰC TẾ TỪ BLOCKCHAIN: CỘNG DỒN TỔNG TCRO) */}
               <div>
                 <p style={{ margin: '0 0 10px 0', color: '#7f8c8d', fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <span style={{ width: '12px', height: '12px', borderRadius: '50%', background: '#3498db', display: 'inline-block' }}></span>
@@ -548,7 +568,6 @@ const Home = ({ account, factoryContract, signer }) => {
           </div>
         </div>
       </div>
-      {/* === KẾT THÚC THỐNG KÊ === */}
 
     </main>
   );
